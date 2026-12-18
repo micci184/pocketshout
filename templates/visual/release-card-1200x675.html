@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1200, initial-scale=1.0" />
+    <title>{{PRODUCT_NAME}} — Release Card</title>
+    <style>
+      :root {
+        --brand: {{COLOR_BRAND}};
+        --primary: {{COLOR_PRIMARY}};
+        --bg: {{COLOR_BACKGROUND}};
+        --surface: {{COLOR_SURFACE}};
+        --text: {{COLOR_TEXT}};
+        --muted: {{COLOR_MUTED}};
+        --accent: {{COLOR_ACCENT}};
+        --font-display: {{FONT_DISPLAY}};
+        --font-body: {{FONT_BODY}};
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        width: 1200px;
+        height: 675px;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-body);
+        padding: 56px 64px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        position: relative;
+      }
+
+      .left-strip {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 14px;
+        background: var(--brand);
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .brand-dot {
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        background: var(--brand);
+        border: 2px solid var(--primary);
+      }
+
+      .brand-logo {
+        height: 36px;
+        width: auto;
+        max-width: 140px;
+        object-fit: contain;
+      }
+
+      .product-name {
+        font-family: var(--font-display);
+        font-size: 28px;
+        font-weight: 800;
+        color: var(--primary);
+      }
+
+      .badge {
+        margin-left: auto;
+        padding: 6px 16px;
+        border-radius: 999px;
+        background: var(--primary);
+        color: var(--bg);
+        font-size: 15px;
+        font-weight: 700;
+      }
+
+      .content {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 40px;
+        align-items: center;
+        margin: 20px 0;
+      }
+
+      .tagline {
+        font-family: var(--font-display);
+        font-size: 48px;
+        line-height: 1.14;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        color: var(--primary);
+        margin-bottom: 18px;
+      }
+
+      .one-liner {
+        font-size: 20px;
+        line-height: 1.48;
+        color: var(--muted);
+        margin-bottom: 24px;
+      }
+
+      .features {
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .feature-item {
+        font-size: 18px;
+        line-height: 1.35;
+        color: var(--text);
+        padding-left: 24px;
+        position: relative;
+      }
+
+      .feature-item::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 8px;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        background: var(--brand);
+        border: 1.5px solid var(--primary);
+      }
+
+      .preview-frame {
+        width: 100%;
+        height: 410px;
+        border-radius: 18px;
+        overflow: hidden;
+        border: 2px solid var(--accent);
+        background: var(--surface);
+      }
+
+      .preview-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top center;
+      }
+
+      .preview-placeholder {
+        width: 100%;
+        height: 410px;
+        border-radius: 18px;
+        border: 2px solid var(--accent);
+        background: var(--surface);
+        padding: 32px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+
+      .placeholder-title {
+        font-family: var(--font-display);
+        font-size: 32px;
+        font-weight: 800;
+        color: var(--primary);
+      }
+
+      .placeholder-sub {
+        font-size: 19px;
+        color: var(--muted);
+      }
+
+      .footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-top: 16px;
+        border-top: 2px solid var(--accent);
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="left-strip"></div>
+    <header class="header">
+      {{LOGO_HTML}}
+      <span class="product-name">{{PRODUCT_NAME}}</span>
+      <span class="badge">{{BADGE}}</span>
+    </header>
+    <main class="content">
+      <section>
+        <h1 class="tagline">{{TAGLINE}}</h1>
+        <p class="one-liner">{{ONE_LINER}}</p>
+        <ul class="features">
+          {{FEATURES_HTML}}
+        </ul>
+      </section>
+      <section>
+        {{SCREENSHOT_HTML}}
+      </section>
+    </main>
+    <footer class="footer">
+      <span>{{PRODUCT_NAME}}</span>
+      <span>{{FOOTER_URL}}</span>
+    </footer>
+  </body>
+</html>

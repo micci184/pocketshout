@@ -1,0 +1,136 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import type { ProductConfig } from "../config/schema.js";
+import { launchBrowser } from "./browser.js";
+
+export interface ScreenshotTarget {
+  name: string;
+  url: string;
+  width: number;
+  height: number;
+  fullPage?: boolean;
+  waitMs?: number;
+}
+
+export const VIEWPORT_PRESETS = {
+  desktop: { name: "desktop", width: 1280, height: 800 },
+  mobile: { name: "mobile", width: 390, height: 844 },
+  wide: { name: "wide", width: 1440, height: 900 },
+} as const;
+
+export type ViewportPresetName = keyof typeof VIEWPORT_PRESETS | "all";
+
+export function assertSafeHttpUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Unsupported URL protocol '${parsed.protocol}'. Only http:// and https:// are allowed.`);
+  }
+  return parsed;
+}
+
+export function resolveSafeOutputFile(outDir: string, filename: string): string {
+  const resolvedDir = path.resolve(outDir);
+  const safeBase = path.basename(filename);
+  if (!safeBase || safeBase === "." || safeBase === ".." || safeBase !== filename) {
+    throw new Error(`Unsafe output filename: '${filename}'`);
+  }
+  const fullPath = path.resolve(resolvedDir, safeBase);
+  if (!fullPath.startsWith(resolvedDir + path.sep)) {
+    throw new Error(`Output path escapes output directory: '${filename}'`);
+  }
+  return fullPath;
+}
+
+export function buildScreenshotTargets(options: {
+  config?: ProductConfig;
+  url?: string;
+  preset?: ViewportPresetName;
+}): ScreenshotTarget[] {
+  const baseUrlStr =
+    options.url?.trim() ||
+    options.config?.assets.app_url_local?.trim() ||
+    options.config?.product.urls.demo?.trim() ||
+    options.config?.product.urls.homepage?.trim();
+
+  if (!baseUrlStr) {
+    throw new Error(
+      "No target URL provided. Pass --url or set assets.app_url_local / product.urls.homepage in product.yaml.",
+    );
+  }
+
+  const baseUrl = assertSafeHttpUrl(baseUrlStr);
+
+  // If explicit preset requested or config has no screenshot definitions, use presets
+  const configured = options.config?.assets.screenshots ?? [];
+  if (!options.preset && configured.length > 0) {
+    return configured.map((item) => {
+      const targetUrl = new URL(item.path, baseUrl).toString();
+      return {
+        name: item.name,
+        url: targetUrl,
+        width: item.viewport.width,
+        height: item.viewport.height,
+        fullPage: item.full_page ?? false,
+        waitMs: item.wait_ms ?? 300,
+      };
+    });
+  }
+
+  const preset = options.preset ?? "all";
+  const chosenPresets =
+    preset === "all"
+      ? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile]
+      : [VIEWPORT_PRESETS[preset]];
+
+  return chosenPresets.map((vp) => ({
+    name: `capture-${vp.name}`,
+    url: baseUrl.toString(),
+    width: vp.width,
+    height: vp.height,
+    fullPage: false,
+    waitMs: 300,
+  }));
+}
+
+export async function captureScreenshots(options: {
+  targets: ScreenshotTarget[];
+  outDir: string;
+  reducedMotion?: boolean;
+}): Promise<string[]> {
+  const resolvedOutDir = path.resolve(options.outDir);
+  await mkdir(resolvedOutDir, { recursive: true });
+
+  const browser = await launchBrowser();
+  const writtenFiles: string[] = [];
+
+  try {
+    for (const target of options.targets) {
+      assertSafeHttpUrl(target.url);
+      const outPath = resolveSafeOutputFile(resolvedOutDir, `${target.name}.png`);
+      const context = await browser.newContext({
+        viewport: { width: target.width, height: target.height },
+        deviceScaleFactor: 2,
+        reducedMotion: options.reducedMotion ? "reduce" : "no-preference",
+      });
+      try {
+        const page = await context.newPage();
+        await page.goto(target.url, { waitUntil: "networkidle", timeout: 30_000 });
+        if (target.waitMs && target.waitMs > 0) {
+          await page.waitForTimeout(target.waitMs);
+        }
+        await page.screenshot({
+          path: outPath,
+          type: "png",
+          fullPage: target.fullPage ?? false,
+        });
+        writtenFiles.push(outPath);
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+
+  return writtenFiles;
+}

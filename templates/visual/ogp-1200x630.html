@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1200, initial-scale=1.0" />
+    <title>{{PRODUCT_NAME}} — OGP</title>
+    <style>
+      :root {
+        --brand: {{COLOR_BRAND}};
+        --primary: {{COLOR_PRIMARY}};
+        --bg: {{COLOR_BACKGROUND}};
+        --surface: {{COLOR_SURFACE}};
+        --text: {{COLOR_TEXT}};
+        --muted: {{COLOR_MUTED}};
+        --accent: {{COLOR_ACCENT}};
+        --font-display: {{FONT_DISPLAY}};
+        --font-body: {{FONT_BODY}};
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-body);
+        position: relative;
+      }
+
+      .bg-decor {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .canvas {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+        padding: 56px 64px;
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 44px;
+        align-items: center;
+      }
+
+      .left {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        height: 100%;
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .brand-dot {
+        width: 18px;
+        height: 18px;
+        border-radius: 6px;
+        background: var(--brand);
+        border: 2px solid var(--primary);
+        display: inline-block;
+        flex-shrink: 0;
+      }
+
+      .brand-logo {
+        height: 36px;
+        width: auto;
+        max-width: 140px;
+        object-fit: contain;
+      }
+
+      .product-name {
+        font-family: var(--font-display);
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: var(--primary);
+      }
+
+      .badge {
+        margin-left: auto;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--primary);
+        font-size: 14px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .hero {
+        margin-top: 24px;
+        margin-bottom: auto;
+      }
+
+      .tagline {
+        font-family: var(--font-display);
+        font-size: 52px;
+        line-height: 1.12;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        color: var(--primary);
+        margin-bottom: 20px;
+      }
+
+      .one-liner {
+        font-size: 21px;
+        line-height: 1.48;
+        color: var(--muted);
+        max-width: 580px;
+      }
+
+      .footer {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding-top: 18px;
+        border-top: 2px solid var(--accent);
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      .accent-pill {
+        width: 36px;
+        height: 8px;
+        border-radius: 999px;
+        background: var(--brand);
+      }
+
+      .right {
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .preview-frame {
+        width: 100%;
+        height: 440px;
+        border-radius: 20px;
+        overflow: hidden;
+        border: 2px solid var(--accent);
+        background: var(--surface);
+        box-shadow: 0 20px 44px rgba(0, 0, 0, 0.08);
+      }
+
+      .preview-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top center;
+      }
+
+      .preview-placeholder {
+        width: 100%;
+        height: 440px;
+        border-radius: 20px;
+        background: var(--surface);
+        border: 2px solid var(--accent);
+        padding: 36px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        position: relative;
+        overflow: hidden;
+      }
+
+      .preview-placeholder::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 12px;
+        background: var(--brand);
+      }
+
+      .placeholder-title {
+        font-family: var(--font-display);
+        font-size: 36px;
+        font-weight: 800;
+        color: var(--primary);
+        margin-top: 20px;
+      }
+
+      .placeholder-sub {
+        font-size: 20px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <svg class="bg-decor" width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="0" width="1200" height="10" fill="{{COLOR_BRAND}}" />
+      <circle cx="1140" cy="80" r="180" fill="{{COLOR_BRAND}}" fill-opacity="0.14" />
+      <circle cx="80" cy="590" r="140" fill="{{COLOR_ACCENT}}" fill-opacity="0.45" />
+    </svg>
+    <main class="canvas">
+      <section class="left">
+        <header class="header">
+          {{LOGO_HTML}}
+          <span class="product-name">{{PRODUCT_NAME}}</span>
+          <span class="badge">{{BADGE}}</span>
+        </header>
+        <div class="hero">
+          <h1 class="tagline">{{TAGLINE}}</h1>
+          <p class="one-liner">{{ONE_LINER}}</p>
+        </div>
+        <footer class="footer">
+          <span class="accent-pill"></span>
+          <span>{{FOOTER_URL}}</span>
+        </footer>
+      </section>
+      <section class="right">
+        {{SCREENSHOT_HTML}}
+      </section>
+    </main>
+  </body>
+</html>

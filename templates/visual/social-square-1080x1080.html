@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, initial-scale=1.0" />
+    <title>{{PRODUCT_NAME}} — Social Square</title>
+    <style>
+      :root {
+        --brand: {{COLOR_BRAND}};
+        --primary: {{COLOR_PRIMARY}};
+        --bg: {{COLOR_BACKGROUND}};
+        --surface: {{COLOR_SURFACE}};
+        --text: {{COLOR_TEXT}};
+        --muted: {{COLOR_MUTED}};
+        --accent: {{COLOR_ACCENT}};
+        --font-display: {{FONT_DISPLAY}};
+        --font-body: {{FONT_BODY}};
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        width: 1080px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-body);
+        padding: 68px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        position: relative;
+      }
+
+      .top-bar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 14px;
+        background: var(--brand);
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+
+      .brand-dot {
+        width: 22px;
+        height: 22px;
+        border-radius: 7px;
+        background: var(--brand);
+        border: 2px solid var(--primary);
+      }
+
+      .brand-logo {
+        height: 44px;
+        width: auto;
+        max-width: 160px;
+        object-fit: contain;
+      }
+
+      .product-name {
+        font-family: var(--font-display);
+        font-size: 34px;
+        font-weight: 800;
+        color: var(--primary);
+      }
+
+      .badge {
+        margin-left: auto;
+        padding: 8px 18px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--primary);
+        font-size: 18px;
+        font-weight: 600;
+      }
+
+      .hero {
+        margin-top: 32px;
+      }
+
+      .tagline {
+        font-family: var(--font-display);
+        font-size: 64px;
+        line-height: 1.1;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        color: var(--primary);
+        margin-bottom: 20px;
+      }
+
+      .one-liner {
+        font-size: 26px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+
+      .visual-slot {
+        margin: 36px 0;
+        flex: 1;
+        display: flex;
+        align-items: center;
+      }
+
+      .preview-frame {
+        width: 100%;
+        height: 460px;
+        border-radius: 24px;
+        overflow: hidden;
+        border: 2px solid var(--accent);
+        background: var(--surface);
+      }
+
+      .preview-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top center;
+      }
+
+      .preview-placeholder {
+        width: 100%;
+        min-height: 360px;
+        border-radius: 24px;
+        border: 2px solid var(--accent);
+        background: var(--surface);
+        padding: 36px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 16px;
+      }
+
+      .placeholder-title {
+        font-family: var(--font-display);
+        font-size: 40px;
+        font-weight: 800;
+        color: var(--primary);
+      }
+
+      .placeholder-sub {
+        font-size: 24px;
+        color: var(--muted);
+      }
+
+      .footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-top: 20px;
+        border-top: 2px solid var(--accent);
+        font-size: 20px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      .accent-pill {
+        width: 48px;
+        height: 10px;
+        border-radius: 999px;
+        background: var(--brand);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top-bar"></div>
+    <header class="header">
+      {{LOGO_HTML}}
+      <span class="product-name">{{PRODUCT_NAME}}</span>
+      <span class="badge">{{BADGE}}</span>
+    </header>
+    <section class="hero">
+      <h1 class="tagline">{{TAGLINE}}</h1>
+      <p class="one-liner">{{ONE_LINER}}</p>
+    </section>
+    <section class="visual-slot">
+      {{SCREENSHOT_HTML}}
+    </section>
+    <footer class="footer">
+      <span class="accent-pill"></span>
+      <span>{{FOOTER_URL}}</span>
+    </footer>
+  </body>
+</html>

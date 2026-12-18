@@ -1,0 +1,109 @@
+# pocketshout product configuration template
+# Copy this file to your project as `product.yaml` and fill in factual product details.
+#
+# SECURITY & PRIVACY RULES:
+# - NEVER put API keys, tokens, passwords, or private credentials in this file.
+# - NEVER put private personal data (PII such as personal phone numbers or private emails).
+# - Keep claims factual and list explicit boundaries in `positioning.non_claims`.
+
+schema_version: "0.1"
+
+product:
+  name: "Your Product Name"
+  tagline: "Short, clear tagline (under ~8 words)"
+  one_liner: "One factual sentence describing what the product does and who it is for."
+  description: >
+    A concise 2-4 sentence overview of how the product works, its core architecture
+    or workflow, and what makes it genuinely useful.
+  # Allowed values: concept | in-development | beta | launched
+  status: "in-development"
+  category: "developer-tool"
+  pricing: "free-oss"
+  license: "MIT"
+  urls:
+    homepage: ""
+    repository: "https://github.com/your-org/your-repo"
+    demo: ""
+    docs: ""
+
+audience:
+  primary:
+    - "Indie makers and solo developers"
+  secondary:
+    - "Small engineering teams"
+  pain_points:
+    - "Describe a real, concrete user problem your product solves"
+
+positioning:
+  key_features:
+    - "Factual feature 1"
+    - "Factual feature 2"
+  differentiators:
+    - "What distinguishes this approach without exaggeration"
+  # Explicitly list things the product does NOT guarantee or claim.
+  # pocketshout skills check this list to prevent hype or misleading copy.
+  non_claims:
+    - "Do not claim features that are not yet shipped"
+  competitors:
+    - name: "Example Alternative"
+      url: ""
+      notes: "Optional factual comparison note"
+
+brand:
+  tone:
+    - "honest"
+    - "concise"
+    - "developer-friendly"
+    - "no-hype"
+  avoid_words:
+    - "revolutionary"
+    - "game-changer"
+    - "10x"
+  colors:
+    brand: "#2563EB"
+    primary: "#111827"
+    background: "#FFFFFF"
+    surface: "#F9FAFB"
+    text: "#111827"
+    muted: "#6B7280"
+    accent: "#E5E7EB"
+  fonts:
+    display: "system-ui"
+    body: "system-ui"
+  logo_path: ""
+
+languages:
+  primary: "en"
+  supported:
+    - "en"
+    - "ja"
+
+channels:
+  # Supported MVP channels: x | linkedin | reddit | product-hunt | hacker-news | bluesky
+  targets:
+    - "x"
+    - "linkedin"
+    - "reddit"
+    - "product-hunt"
+    - "hacker-news"
+    - "bluesky"
+
+launch:
+  target_window: "TBD"
+  goals:
+    - "Collect honest initial feedback from early users"
+
+assets:
+  # Local dev server URL used by Playwright when capturing screenshots or demos (optional)
+  app_url_local: "http://localhost:3000"
+  screenshots:
+    - name: "home-desktop"
+      path: "/"
+      viewport:
+        width: 1280
+        height: 800
+    - name: "home-mobile"
+      path: "/"
+      viewport:
+        width: 390
+        height: 844

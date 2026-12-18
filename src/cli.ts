@@ -1,0 +1,360 @@
+#!/usr/bin/env node
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { loadProductConfig } from "./config/schema.js";
+import {
+  installSkills,
+  type InstallScope,
+  type SupportedAgent,
+} from "./installer/install-skills.js";
+import { validateSkillsDirectory } from "./skills/validator.js";
+import { recordProductDemo, type DemoOutputFormat } from "./video/demo.js";
+import { generateVisualCard, VISUAL_TEMPLATES, type VisualTemplateName } from "./visual/ogp.js";
+import {
+  buildScreenshotTargets,
+  captureScreenshots,
+  type ViewportPresetName,
+} from "./visual/screenshot.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_SKILLS_DIR = path.resolve(__dirname, "../skills");
+
+function printHelp(): void {
+  console.log(`pocketshout — Small toolkit. Big voice.
+
+Usage:
+  pocketshout validate <file.yaml> [more.yaml...]
+      Validate product.yaml config files with Zod schema and secret checks.
+
+  pocketshout validate-skills [skills-dir]
+      Validate Agent Skills (agentskills.io compliance, flat 1-level layout, <=500 lines).
+
+  pocketshout install [options]
+      Install canonical skills into Cursor, Codex, and/or Claude Code.
+      --agents <list>      Comma-separated: cursor,codex,claude (default: cursor,codex,claude)
+      --scope <scope>      project | user (default: project)
+      --target <dir>       Project root when --scope project (default: cwd)
+      --source <dir>       Canonical skills dir (default: bundled skills/)
+      --cursor-legacy      Use .cursor/skills instead of .agents/skills for Cursor
+      --copy               Copy skill directories instead of symlinking
+      --dry-run            Preview planned actions without changing files
+      --check              Verify installed skills match canonical source
+      --uninstall          Remove installed pocketshout skills from target agents
+
+  pocketshout screenshot [options]
+      Capture product UI screenshots with Playwright.
+      --config <file>      Path to product.yaml
+      --url <url>          Target http(s) URL (overrides config)
+      --out <dir>          Output directory (default: marketing/assets/screenshots)
+      --preset <name>      desktop | mobile | wide | all
+
+  pocketshout ogp [options]
+      Render OGP / SNS share card PNG via Playwright HTML/CSS templates.
+      --config <file>      Path to product.yaml (required)
+      --template <name>    ogp | social-square | release-card (default: ogp)
+      --out <file>         Output PNG path (default: marketing/assets/ogp/<template>.png)
+      --headline <text>    Optional headline override
+      --badge <text>       Optional badge override
+      --screenshot <file>  Optional local PNG screenshot to embed
+      --logo <file>        Optional local logo PNG/SVG to embed
+
+  pocketshout demo [options]
+      Record a local browser walkthrough and convert to MP4 & GIF via external ffmpeg.
+      --config <file>      Path to product.yaml
+      --url <url>          Target http(s) URL (overrides config)
+      --out <dir>          Output directory (default: marketing/assets/demo)
+      --name <basename>    Output base filename (default: demo)
+      --duration <sec>     Recording duration in seconds (default: 5)
+      --format <fmt>       both | mp4 | gif (default: both)
+`);
+}
+
+function parseAgents(raw: string): SupportedAgent[] {
+  const allowed = new Set<SupportedAgent>(["cursor", "codex", "claude"]);
+  const parts = raw
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const agents: SupportedAgent[] = [];
+  for (const part of parts) {
+    if (!allowed.has(part as SupportedAgent)) {
+      throw new Error(`Unsupported agent '${part}'. Supported: cursor, codex, claude`);
+    }
+    agents.push(part as SupportedAgent);
+  }
+  if (agents.length === 0) {
+    throw new Error("At least one agent must be specified via --agents");
+  }
+  return agents;
+}
+
+async function runValidate(args: string[]): Promise<number> {
+  if (args.length === 0) {
+    console.error("Error: provide at least one product.yaml path.");
+    return 1;
+  }
+  let allOk = true;
+  for (const filePath of args) {
+    const result = await loadProductConfig(filePath);
+    if (result.ok) {
+      console.log(`OK: ${filePath} (${result.config?.product.name})`);
+    } else {
+      allOk = false;
+      console.error(`FAIL: ${filePath}`);
+      for (const err of result.errors) {
+        console.error(`  - ${err}`);
+      }
+    }
+  }
+  return allOk ? 0 : 1;
+}
+
+async function runValidateSkills(args: string[]): Promise<number> {
+  const skillsDir = args[0] ?? REPO_SKILLS_DIR;
+  const result = await validateSkillsDirectory(skillsDir);
+  for (const skill of result.skills) {
+    console.log(`OK: ${skill.name} (${skill.lineCount} lines)`);
+  }
+  if (!result.ok) {
+    console.error(`Skill validation failed with ${result.issues.length} issue(s):`);
+    for (const issue of result.issues) {
+      console.error(`  - [${issue.skill}] ${issue.message} (${issue.file})`);
+    }
+    return 1;
+  }
+  console.log(`Validated ${result.skills.length} skill(s) successfully.`);
+  return 0;
+}
+
+async function runInstall(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      agents: { type: "string", default: "cursor,codex,claude" },
+      scope: { type: "string", default: "project" },
+      target: { type: "string" },
+      source: { type: "string", default: REPO_SKILLS_DIR },
+      "cursor-legacy": { type: "boolean", default: false },
+      copy: { type: "boolean", default: false },
+      "dry-run": { type: "boolean", default: false },
+      check: { type: "boolean", default: false },
+      uninstall: { type: "boolean", default: false },
+    },
+  });
+
+  const scope = values.scope as InstallScope;
+  if (scope !== "project" && scope !== "user") {
+    throw new Error(`Invalid --scope '${values.scope}'. Use 'project' or 'user'.`);
+  }
+
+  const summary = await installSkills({
+    sourceDir: values.source ?? REPO_SKILLS_DIR,
+    agents: parseAgents(values.agents ?? "cursor,codex,claude"),
+    scope,
+    targetRoot: values.target,
+    useCursorLegacyDir: values["cursor-legacy"],
+    copy: values.copy,
+    dryRun: values["dry-run"],
+    check: values.check,
+    uninstall: values.uninstall,
+  });
+
+  for (const warning of summary.warnings) {
+    console.warn(`WARN: ${warning}`);
+  }
+  for (const action of summary.actions) {
+    console.log(
+      `[${action.mode}] (${action.agentGroup}) ${action.skill} -> ${action.destPath}${action.detail ? ` (${action.detail})` : ""}`,
+    );
+  }
+  return summary.ok ? 0 : 1;
+}
+
+async function runScreenshot(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      config: { type: "string" },
+      url: { type: "string" },
+      out: { type: "string", default: "marketing/assets/screenshots" },
+      preset: { type: "string" },
+      "reduced-motion": { type: "boolean", default: false },
+    },
+  });
+
+  let config;
+  if (values.config) {
+    const res = await loadProductConfig(values.config);
+    if (!res.ok || !res.config) {
+      console.error(`Invalid config ${values.config}:\n  - ${res.errors.join("\n  - ")}`);
+      return 1;
+    }
+    config = res.config;
+  }
+
+  const preset = values.preset as ViewportPresetName | undefined;
+  if (preset && !["desktop", "mobile", "wide", "all"].includes(preset)) {
+    throw new Error(`Invalid --preset '${preset}'. Use desktop, mobile, wide, or all.`);
+  }
+
+  const targets = buildScreenshotTargets({
+    config,
+    url: values.url,
+    preset,
+  });
+  const written = await captureScreenshots({
+    targets,
+    outDir: values.out ?? "marketing/assets/screenshots",
+    reducedMotion: values["reduced-motion"],
+  });
+
+  for (const file of written) {
+    console.log(`Captured: ${file}`);
+  }
+  return 0;
+}
+
+async function runOgp(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      config: { type: "string" },
+      template: { type: "string", default: "ogp" },
+      out: { type: "string" },
+      headline: { type: "string" },
+      badge: { type: "string" },
+      screenshot: { type: "string" },
+      logo: { type: "string" },
+    },
+  });
+
+  if (!values.config) {
+    throw new Error("--config <product.yaml> is required for 'ogp'.");
+  }
+
+  const template = (values.template ?? "ogp") as VisualTemplateName;
+  if (!(template in VISUAL_TEMPLATES)) {
+    throw new Error(
+      `Unknown --template '${template}'. Supported: ${Object.keys(VISUAL_TEMPLATES).join(", ")}`,
+    );
+  }
+
+  const res = await loadProductConfig(values.config);
+  if (!res.ok || !res.config) {
+    console.error(`Invalid config ${values.config}:\n  - ${res.errors.join("\n  - ")}`);
+    return 1;
+  }
+
+  const outFile = values.out ?? path.join("marketing/assets/ogp", `${template}.png`);
+  const rendered = await generateVisualCard({
+    config: res.config,
+    template,
+    outFile,
+    headline: values.headline,
+    badge: values.badge,
+    screenshotPath: values.screenshot,
+    logoPath: values.logo,
+  });
+
+  console.log(`Generated ${rendered.width}x${rendered.height} PNG: ${rendered.outFile}`);
+  return 0;
+}
+
+async function runDemo(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      config: { type: "string" },
+      url: { type: "string" },
+      out: { type: "string", default: "marketing/assets/demo" },
+      name: { type: "string", default: "demo" },
+      duration: { type: "string", default: "5" },
+      format: { type: "string", default: "both" },
+      "no-scroll": { type: "boolean", default: false },
+    },
+  });
+
+  let config;
+  if (values.config) {
+    const res = await loadProductConfig(values.config);
+    if (!res.ok || !res.config) {
+      console.error(`Invalid config ${values.config}:\n  - ${res.errors.join("\n  - ")}`);
+      return 1;
+    }
+    config = res.config;
+  }
+
+  const format = (values.format ?? "both") as DemoOutputFormat;
+  if (!["both", "mp4", "gif"].includes(format)) {
+    throw new Error(`Invalid --format '${format}'. Use both, mp4, or gif.`);
+  }
+
+  const durationSec = Number(values.duration ?? "5");
+  if (!Number.isFinite(durationSec) || durationSec < 2 || durationSec > 60) {
+    throw new Error("--duration must be a number between 2 and 60 seconds.");
+  }
+
+  const result = await recordProductDemo({
+    config,
+    url: values.url,
+    outDir: values.out ?? "marketing/assets/demo",
+    baseName: values.name ?? "demo",
+    durationSec,
+    format,
+    scrollDemo: !values["no-scroll"],
+  });
+
+  console.log(`Captured ${result.frameCount} demo frames.`);
+  if (result.framesDir) console.log(`Saved raw frames: ${result.framesDir}`);
+  if (result.mp4Path) console.log(`Converted MP4: ${result.mp4Path}`);
+  if (result.gifPath) console.log(`Converted GIF: ${result.gifPath}`);
+  for (const warn of result.warnings) {
+    console.warn(`WARN: ${warn}`);
+  }
+  return 0;
+}
+
+async function main(): Promise<void> {
+  const [command, ...rest] = process.argv.slice(2);
+
+  if (!command || command === "-h" || command === "--help" || command === "help") {
+    printHelp();
+    process.exit(0);
+  }
+
+  let exitCode = 0;
+  try {
+    switch (command) {
+      case "validate":
+        exitCode = await runValidate(rest);
+        break;
+      case "validate-skills":
+        exitCode = await runValidateSkills(rest);
+        break;
+      case "install":
+        exitCode = await runInstall(rest);
+        break;
+      case "screenshot":
+        exitCode = await runScreenshot(rest);
+        break;
+      case "ogp":
+        exitCode = await runOgp(rest);
+        break;
+      case "demo":
+        exitCode = await runDemo(rest);
+        break;
+      default:
+        console.error(`Unknown command: ${command}\n`);
+        printHelp();
+        exitCode = 1;
+    }
+  } catch (err) {
+    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    exitCode = 1;
+  }
+
+  process.exit(exitCode);
+}
+
+await main();

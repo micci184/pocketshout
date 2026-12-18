@@ -1,0 +1,119 @@
+# Sample product configuration for pocketshout (reference example only).
+# Based on public repository information from https://github.com/micci184/chatpop
+# (verified 2026-12-19). pocketshout itself is product-agnostic and does not depend on chatpop.
+
+schema_version: "0.1"
+
+product:
+  name: "chatpop"
+  tagline: "No names. Just vibes."
+  one_liner: "An anonymous one-to-one random text chat built on Cloudflare Workers and Durable Objects, open-sourced as a free, ad-free MIT starter kit."
+  description: >
+    chatpop is an anonymous 1:1 random text chat running on Cloudflare Workers, Hono,
+    SQLite-backed Durable Objects with WebSocket Hibernation, and a React/TypeScript/Vite client.
+    It is free, ad-free, and nonprofit, and is released under the MIT license as a rebrandable
+    starter kit with built-in Agent Skills for setup, customization, deployment, and security review.
+  status: "in-development"
+  category: "oss-web-app-starter-kit"
+  pricing: "free-oss-nonprofit"
+  license: "MIT"
+  urls:
+    homepage: ""
+    repository: "https://github.com/micci184/chatpop"
+    demo: ""
+    docs: "https://github.com/micci184/chatpop/tree/main/docs"
+
+audience:
+  primary:
+    - "Indie developers interested in Cloudflare Workers, Durable Objects, and WebSocket Hibernation"
+    - "Community builders looking for a self-hostable, ad-free anonymous chat starter kit"
+  secondary:
+    - "Casual web users looking for lightweight, account-free 1:1 text conversations once publicly launched"
+  pain_points:
+    - "Most random chat services are cluttered with ads, require accounts, or rely on opaque server-side logging"
+    - "Building a production-minded real-time WebSocket matching app with safety controls and accessibility from scratch is time-consuming"
+
+positioning:
+  key_features:
+    - "Random 1:1 matching via a single server-side queue with a quick Next action"
+    - "Account-free anonymous sessions with optional non-stored profile hints (nickname, age group, region)"
+    - "Message bodies are relayed in memory only—never stored or written to logs"
+    - "POP Reactions (5 one-tap floating reactions, never stored, Reduced Motion aware)"
+    - "Optional POP Passport (off by default) to collect connection-country stamps locally on device"
+    - "Safety controls: per-session block, time-limited operator report records, Cloudflare Turnstile, rate limits, and emergency stop"
+    - "Acid Green UI checked against WCAG 2.2 AA with 8 display languages (JA, EN, KO, ZH-Hans, ZH-Hant, ES, FR, TH)"
+    - "Rebrandable via validated settings and guided by bundled Agent Skills"
+  differentiators:
+    - "Runs entirely on Cloudflare Workers Free tier + SQLite-backed Durable Objects with WebSocket Hibernation"
+    - "Transparent threat model, legal review notes, and explicit non-promises documented in the repo"
+    - "Accessible mobile-first UI (WCAG 2.2 AA, prefers-reduced-motion support)"
+  non_claims:
+    - "No public chatpop hosted service is live yet (status is in-development until legal, safety, and operational gates pass)"
+    - "Not end-to-end encrypted and not absolute anonymity (messages are relayed in plain text in server memory over HTTPS/WSS; Cloudflare processes connection metadata such as IP addresses)"
+    - "POP Passport country stamps are approximate network-connection countries (affected by VPNs/travel) and carry no monetary value"
+    - "Blocking is scoped to an anonymous session and does not persist if cookies are cleared"
+    - "Non-Japanese UI translations are not yet reviewed by native speakers"
+  competitors:
+    - name: "Legacy anonymous random chat sites"
+      url: ""
+      notes: "Often ad-heavy, closed-source, or lacking transparent safety and accessibility documentation"
+
+brand:
+  tone:
+    - "honest"
+    - "transparent-about-limits"
+    - "playful-yet-calm"
+    - "developer-friendly"
+  avoid_words:
+    - "100% anonymous"
+    - "military-grade encryption"
+    - "untraceable"
+    - "revolutionary"
+  colors:
+    brand: "#DDFC55"
+    primary: "#20251D"
+    background: "#FAFAF2"
+    surface: "#FAFAF2"
+    text: "#20251D"
+    muted: "#595950"
+    accent: "#EAEAE5"
+    danger: "#A51E35"
+  fonts:
+    display: "Nunito 800 (Latin) / system-ui"
+    body: "system-ui"
+  logo_path: ""
+
+languages:
+  primary: "en"
+  supported:
+    - "en"
+    - "ja"
+
+channels:
+  targets:
+    - "x"
+    - "hacker-news"
+    - "reddit"
+    - "bluesky"
+    - "product-hunt"
+    - "linkedin"
+
+launch:
+  target_window: "TBD (after legal, safety, and operational gates)"
+  goals:
+    - "Share the open-source Cloudflare Workers + Durable Objects architecture with developers"
+    - "Gather security, accessibility, and localization feedback before any public hosted launch"
+
+assets:
+  app_url_local: "http://localhost:5173"
+  screenshots:
+    - name: "top-desktop"
+      path: "/"
+      viewport:
+        width: 1280
+        height: 800
+    - name: "top-mobile"
+      path: "/"
+      viewport:
+        width: 390
+        height: 844

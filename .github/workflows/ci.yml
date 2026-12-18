@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-test:
+    name: Typecheck, Validate & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify required OSS foundation files exist
+        run: |
+          required_files=(
+            "README.md"
+            "README.ja.md"
+            "AGENTS.md"
+            "LICENSE"
+            "CONTRIBUTING.md"
+            "SECURITY.md"
+            ".gitignore"
+            "docs/installation.md"
+            "docs/installation.ja.md"
+            "templates/product.example.yaml"
+            "examples/chatpop/product.yaml"
+            "templates/remotion-opt-in/README.md"
+          )
+          for file in "${required_files[@]}"; do
+            if [ ! -f "$file" ]; then
+              echo "Missing required file: $file"
+              exit 1
+            fi
+          done
+
+      - name: Typecheck & build
+        run: |
+          pnpm typecheck
+          pnpm build
+
+      - name: Validate product configs (Zod + secret checks)
+        run: pnpm validate:configs
+
+      - name: Validate Agent Skills (agentskills.io compliance)
+        run: pnpm validate:skills
+
+      - name: Run automated tests
+        run: pnpm test
