@@ -79,8 +79,8 @@ brand:
     accent: "#EAEAE5"
     danger: "#A51E35"
   fonts:
-    display: "Nunito 800 (Latin) / system-ui"
-    body: "system-ui"
+    display: '"Nunito", system-ui, sans-serif'
+    body: "system-ui, sans-serif"
   logo_path: ""
 
 languages:

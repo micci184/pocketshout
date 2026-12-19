@@ -123,4 +123,31 @@ See [guide](references/missing.md).
     expect(res.ok).toBe(false);
     expect(res.issues.some((i) => i.message.includes("references/missing.md"))).toBe(true);
   });
+
+  it("scans all text files under skills/<name>/ (including references/) for secrets", async () => {
+    const root = await makeTempDir();
+    await mkdir(path.join(root, "ref-secret", "references"), { recursive: true });
+    await writeFile(
+      path.join(root, "ref-secret", "SKILL.md"),
+      `---
+name: ref-secret
+description: Valid skill referencing a file containing a leaked secret
+---
+See [guide](references/notes.md).
+`,
+    );
+    const leakedStripe = ["sk", "live", "9876543210abcdef9876"].join("_");
+    await writeFile(
+      path.join(root, "ref-secret", "references", "notes.md"),
+      `# Notes\nDo not leak ${leakedStripe}\n`,
+    );
+
+    const res = await validateSkillsDirectory(root);
+    expect(res.ok).toBe(false);
+    expect(
+      res.issues.some(
+        (i) => i.file.endsWith(path.join("references", "notes.md")) && i.message.includes("Potential secret"),
+      ),
+    ).toBe(true);
+  });
 });

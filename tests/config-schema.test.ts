@@ -3,11 +3,31 @@ import { describe, expect, it } from "vitest";
 import {
   detectForbiddenKeys,
   detectSecretsInText,
+  isForbiddenSecretKey,
   loadProductConfig,
   validateProductYamlString,
 } from "../src/config/schema.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+
+const MINIMAL_VALID_YAML = `
+schema_version: "0.1"
+product:
+  name: "Demo"
+  tagline: "Demo tagline"
+  one_liner: "A factual one-liner"
+  status: "beta"
+audience:
+  primary: ["Developers"]
+positioning:
+  key_features: ["Fast"]
+brand: {}
+languages:
+  primary: "en"
+  supported: ["en"]
+channels:
+  targets: ["x"]
+`;
 
 describe("product.yaml schema & secret hygiene", () => {
   it("validates templates/product.example.yaml", async () => {
@@ -27,84 +47,93 @@ describe("product.yaml schema & secret hygiene", () => {
   });
 
   it("rejects missing required fields", () => {
-    const raw = `
-schema_version: "0.1"
-product:
-  name: ""
-  tagline: "Short"
-  one_liner: "One line"
-  status: "beta"
-audience:
-  primary: ["Developers"]
-positioning:
-  key_features: ["Fast"]
-brand: {}
-languages:
-  primary: "en"
-  supported: ["en"]
-channels:
-  targets: ["x"]
-`;
+    const raw = MINIMAL_VALID_YAML.replace('name: "Demo"', 'name: ""');
     const res = validateProductYamlString(raw);
     expect(res.ok).toBe(false);
     expect(res.errors.some((e) => e.includes("product.name"))).toBe(true);
   });
 
-  it("rejects secret-like token values", () => {
-    const fakeKey = ["sk", "liveSecretTokenValue1234567890"].join("-");
-    const findings = detectSecretsInText(`notes: "${fakeKey}"`);
-    expect(findings.length).toBeGreaterThan(0);
+  it("detects real secret patterns (OpenAI, Stripe, AWS ASIA, npm, GitLab, JWT, URL creds) without false positives", () => {
+    const openaiClassic = ["sk", "AbCdEfGhIjKlMnOpQrSt123456"].join("-");
+    const openaiProj = ["sk", "proj", "AbCdEf1234567890_xyz1234"].join("-");
+    const stripeLive = ["sk", "live", "1234567890abcdef1234"].join("_");
+    const stripeTest = ["sk", "test", "1234567890abcdef1234"].join("_");
+    const stripeRestricted = ["rk", "live", "1234567890abcdef1234"].join("_");
+    const stripeWebhook = ["whsec", "1234567890abcdef1234"].join("_");
+    const awsAsia = ["ASIA", "IOSFODNN7EXAMPLE"].join("");
+    const npmTok = ["npm", "AbCdEfGhIjKlMnOpQrSt123456"].join("_");
+    const gitlabPat = ["glpat", "AbCdEfGhIjKlMnOpQrSt1234"].join("_");
+    const fakeJwt = [
+      "eyJhbGciOiJIUzI1NiJ9",
+      "eyJzdWIiOiIxMjM0NTY3ODkwIn0",
+      "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+    ].join(".");
+    const urlWithCreds = "https://alice:supersecret@api.example.com/v1";
 
-    const yamlWithSecret = `
-schema_version: "0.1"
-product:
-  name: "Demo"
-  tagline: "Demo tagline"
-  one_liner: "Token leak ${fakeKey}"
-  status: "beta"
-audience:
-  primary: ["Devs"]
-positioning:
-  key_features: ["Feature"]
-brand: {}
-languages:
-  primary: "en"
-  supported: ["en"]
-channels:
-  targets: ["x"]
-`;
-    const res = validateProductYamlString(yamlWithSecret);
-    expect(res.ok).toBe(false);
-    expect(res.errors.some((e) => e.includes("Potential secret detected"))).toBe(true);
+    for (const sample of [
+      openaiClassic,
+      openaiProj,
+      stripeLive,
+      stripeTest,
+      stripeRestricted,
+      stripeWebhook,
+      awsAsia,
+      npmTok,
+      gitlabPat,
+      fakeJwt,
+      urlWithCreds,
+    ]) {
+      expect(detectSecretsInText(`notes: "${sample}"`).length, `expected detection for ${sample}`).toBeGreaterThan(0);
+    }
+
+    // Harmless kebab-case slugs must NOT trigger false positives
+    expect(detectSecretsInText("slug: sk-product-overview-page")).toEqual([]);
+    expect(detectSecretsInText("url: https://example.com/sk-marketing-guide")).toEqual([]);
   });
 
-  it("rejects forbidden secret keys anywhere in config", () => {
-    const findings = detectForbiddenKeys({
-      product: { name: "Demo", api_key: "not-allowed" },
-    });
-    expect(findings.some((f) => f.includes("product.api_key"))).toBe(true);
+  it("rejects normalized forbidden secret keys (camelCase, kebab-case, suffixed)", () => {
+    for (const badKey of [
+      "apiKey",
+      "api-key",
+      "openai_api_key",
+      "github_token",
+      "token",
+      "stripeSecret",
+      "dbPassword",
+    ]) {
+      expect(isForbiddenSecretKey(badKey), `expected forbidden key: ${badKey}`).toBe(true);
+    }
 
-    const res = validateProductYamlString(`
-schema_version: "0.1"
-product:
-  name: "Demo"
-  tagline: "Tag"
-  one_liner: "One liner"
-  status: "beta"
-api_key: "should-fail"
-audience:
-  primary: ["Devs"]
-positioning:
-  key_features: ["Feature"]
-brand: {}
-languages:
-  primary: "en"
-  supported: ["en"]
-channels:
-  targets: ["x"]
-`);
+    expect(isForbiddenSecretKey("key_features")).toBe(false);
+    expect(isForbiddenSecretKey("one_liner")).toBe(false);
+
+    const findings = detectForbiddenKeys({
+      product: { name: "Demo", apiKey: "not-allowed", openai_api_key: "nope" },
+    });
+    expect(findings.some((f) => f.includes("product.apiKey"))).toBe(true);
+    expect(findings.some((f) => f.includes("product.openai_api_key"))).toBe(true);
+
+    const res = validateProductYamlString(`${MINIMAL_VALID_YAML}\napiKey: "should-fail"\n`);
     expect(res.ok).toBe(false);
     expect(res.errors.some((e) => e.includes("Forbidden secret key"))).toBe(true);
+  });
+
+  it("rejects protocol-relative and backslash screenshot paths (SSRF / origin escape)", () => {
+    for (const evilPath of ["//169.254.169.254/latest/meta-data", "/\\evil.example/steal", "relative/no-slash"]) {
+      const yamlWithEvilPath = `${MINIMAL_VALID_YAML}
+assets:
+  app_url_local: "http://localhost:5173"
+  screenshots:
+    - name: "bad-shot"
+      path: "${evilPath.replaceAll("\\", "\\\\")}"
+      viewport:
+        width: 1280
+        height: 800
+`;
+      const res = validateProductYamlString(yamlWithEvilPath);
+      expect(res.ok, `expected schema rejection for path '${evilPath}'`).toBe(false);
+      expect(res.errors.some((e) => e.includes("assets.screenshots.0.path"))).toBe(true);
+    }
   });
 
   it("rejects non-http URL protocols and malformed hex colors", () => {

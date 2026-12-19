@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import type { ProductConfig } from "../config/schema.js";
+import { SAFE_RELATIVE_PATH_RE, type ProductConfig } from "../config/schema.js";
 import { launchBrowser } from "./browser.js";
 
 export interface ScreenshotTarget {
@@ -26,6 +26,21 @@ export function assertSafeHttpUrl(rawUrl: string): URL {
     throw new Error(`Unsupported URL protocol '${parsed.protocol}'. Only http:// and https:// are allowed.`);
   }
   return parsed;
+}
+
+export function assertSameOriginPath(rawPath: string, baseUrl: URL): URL {
+  if (!SAFE_RELATIVE_PATH_RE.test(rawPath)) {
+    throw new Error(
+      `Unsafe screenshot path '${rawPath}': must start with '/' and must not start with '//' or contain backslashes.`,
+    );
+  }
+  const resolved = new URL(rawPath, baseUrl);
+  if (resolved.origin !== baseUrl.origin) {
+    throw new Error(
+      `Screenshot path '${rawPath}' resolves to different origin '${resolved.origin}' (expected '${baseUrl.origin}').`,
+    );
+  }
+  return assertSafeHttpUrl(resolved.toString());
 }
 
 export function resolveSafeOutputFile(outDir: string, filename: string): string {
@@ -64,7 +79,7 @@ export function buildScreenshotTargets(options: {
   const configured = options.config?.assets.screenshots ?? [];
   if (!options.preset && configured.length > 0) {
     return configured.map((item) => {
-      const targetUrl = new URL(item.path, baseUrl).toString();
+      const targetUrl = assertSameOriginPath(item.path, baseUrl).toString();
       return {
         name: item.name,
         url: targetUrl,

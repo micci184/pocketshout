@@ -30,6 +30,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Install FFmpeg & Playwright Chromium for real media tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pnpm exec playwright install --with-deps chromium
+
       - name: Verify required OSS foundation files exist
         run: |
           required_files=(
@@ -64,5 +70,12 @@ jobs:
       - name: Validate Agent Skills (agentskills.io compliance)
         run: pnpm validate:skills
 
-      - name: Run automated tests
+      - name: Run automated tests (including Playwright & FFmpeg smoke tests)
         run: pnpm test
+
+      - name: CLI smoke test (built dist/cli.js)
+        run: |
+          node dist/cli.js --help
+          node dist/cli.js validate templates/product.example.yaml examples/chatpop/product.yaml
+          node dist/cli.js validate-skills skills
+          node dist/cli.js install --target /tmp/pocketshout-ci-smoke --dry-run

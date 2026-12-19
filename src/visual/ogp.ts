@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ProductConfig } from "../config/schema.js";
@@ -28,6 +28,8 @@ export const VISUAL_TEMPLATES = {
 export type VisualTemplateName = keyof typeof VISUAL_TEMPLATES;
 
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const SAFE_FONT_SEGMENT_RE =
+  /^(?:[A-Za-z][A-Za-z0-9\s-]*|"[A-Za-z0-9\s-]+"|'[A-Za-z0-9\s-]+')$/;
 
 export function escapeHtml(input: string): string {
   return input
@@ -46,9 +48,44 @@ export function safeHexColor(value: string | undefined, fallback: string): strin
 export function sanitizeFontFamily(value: string | undefined, fallback: string): string {
   const trimmed = value?.trim() ?? "";
   if (!trimmed) return fallback;
-  // Strip characters that could break out of a CSS custom property value
-  const cleaned = trimmed.replace(/[;{}<>\\]/g, "");
-  return cleaned || fallback;
+  const segments = trimmed
+    .split(",")
+    .map((seg) => seg.trim())
+    .filter(Boolean);
+  if (segments.length === 0) return fallback;
+  for (const segment of segments) {
+    if (!SAFE_FONT_SEGMENT_RE.test(segment)) {
+      return fallback;
+    }
+  }
+  return segments.join(", ");
+}
+
+export async function resolveConfigRelativeAsset(
+  assetPath: string,
+  baseDir: string,
+): Promise<string> {
+  const trimmed = assetPath.trim();
+  if (!trimmed || trimmed.includes("\0")) {
+    throw new Error(`Invalid asset path: '${assetPath}'`);
+  }
+  if (path.isAbsolute(trimmed)) {
+    throw new Error(`Config asset path must be relative to product.yaml directory: '${assetPath}'`);
+  }
+
+  const resolvedBase = path.resolve(baseDir);
+  const candidate = path.resolve(resolvedBase, trimmed);
+  if (!candidate.startsWith(resolvedBase + path.sep)) {
+    throw new Error(`Config asset path escapes product.yaml directory: '${assetPath}'`);
+  }
+
+  const realBase = await realpath(resolvedBase).catch(() => resolvedBase);
+  const realCandidate = await realpath(candidate).catch(() => candidate);
+  if (!realCandidate.startsWith(realBase + path.sep)) {
+    throw new Error(`Config asset symlink escapes product.yaml directory: '${assetPath}'`);
+  }
+
+  return realCandidate;
 }
 
 const IMAGE_MIME_BY_EXT: Record<string, string> = {
@@ -73,6 +110,7 @@ export interface RenderVisualCardOptions {
   config: ProductConfig;
   template: VisualTemplateName;
   outFile: string;
+  configDir?: string;
   templateDir?: string;
   headline?: string;
   badge?: string;
@@ -84,11 +122,11 @@ export function renderTemplateHtml(
   templateRaw: string,
   replacements: Record<string, string>,
 ): string {
-  let output = templateRaw;
-  for (const [key, value] of Object.entries(replacements)) {
-    output = output.replaceAll(`{{${key}}}`, value);
-  }
-  return output;
+  return templateRaw.replace(/\{\{([A-Z0-9_]+)\}\}/g, (match, key: string) => {
+    return Object.prototype.hasOwnProperty.call(replacements, key)
+      ? replacements[key]!
+      : match;
+  });
 }
 
 export async function generateVisualCard(options: RenderVisualCardOptions): Promise<{
@@ -133,9 +171,15 @@ export async function generateVisualCard(options: RenderVisualCardOptions): Prom
   }
 
   let logoHtml = "";
-  const effectiveLogo = options.logoPath?.trim() || brand.logo_path?.trim();
-  if (effectiveLogo) {
-    const logoUri = await readImageAsDataUri(path.resolve(effectiveLogo));
+  if (options.logoPath?.trim()) {
+    const logoUri = await readImageAsDataUri(path.resolve(options.logoPath.trim()));
+    logoHtml = `<img class="brand-logo" src="${logoUri}" alt="${escapeHtml(product.name)} logo" />`;
+  } else if (brand.logo_path?.trim()) {
+    const resolvedLogo = await resolveConfigRelativeAsset(
+      brand.logo_path,
+      options.configDir ?? process.cwd(),
+    );
+    const logoUri = await readImageAsDataUri(resolvedLogo);
     logoHtml = `<img class="brand-logo" src="${logoUri}" alt="${escapeHtml(product.name)} logo" />`;
   } else {
     logoHtml = `<span class="brand-dot" aria-hidden="true"></span>`;
@@ -175,6 +219,7 @@ export async function generateVisualCard(options: RenderVisualCardOptions): Prom
     const context = await browser.newContext({
       viewport: { width: spec.width, height: spec.height },
       deviceScaleFactor: 1,
+      offline: true,
     });
     try {
       const page = await context.newPage();

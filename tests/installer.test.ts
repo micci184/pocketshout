@@ -1,8 +1,12 @@
-import { lstat, mkdtemp, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { installSkills, resolveAgentSkillDirs } from "../src/installer/install-skills.js";
+import {
+  OWNERSHIP_MARKER_FILE,
+  installSkills,
+  resolveAgentSkillDirs,
+} from "../src/installer/install-skills.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const SKILLS_DIR = path.join(REPO_ROOT, "skills");
@@ -48,7 +52,6 @@ describe("cross-agent skill installer", () => {
     });
 
     expect(res.ok).toBe(true);
-    // 7 skills x 2 deduplicated directories (.agents/skills + .claude/skills) = 14
     expect(res.actions).toHaveLength(14);
     expect(res.actions.every((a) => a.mode === "symlink")).toBe(true);
 
@@ -56,7 +59,7 @@ describe("cross-agent skill installer", () => {
     await expect(lstat(path.join(target, ".claude"))).rejects.toThrow();
   });
 
-  it("installs symlinks, verifies with --check, and removes cleanly with --uninstall", async () => {
+  it("installs symlinks, verifies with --check via realpath, and removes cleanly with --uninstall", async () => {
     const target = await makeTempDir();
     const installed = await installSkills({
       sourceDir: SKILLS_DIR,
@@ -104,7 +107,7 @@ describe("cross-agent skill installer", () => {
     expect(checkedAfter.actions.every((a) => a.mode === "check-missing")).toBe(true);
   });
 
-  it("supports --copy fallback mode", async () => {
+  it("writes ownership marker in --copy mode and detects modified copied skill files during --check", async () => {
     const target = await makeTempDir();
     const copied = await installSkills({
       sourceDir: SKILLS_DIR,
@@ -118,8 +121,113 @@ describe("cross-agent skill installer", () => {
     expect(copied.actions).toHaveLength(7);
     expect(copied.actions.every((a) => a.mode === "copy")).toBe(true);
 
-    const skillStat = await lstat(path.join(target, ".claude/skills/social-content"));
-    expect(skillStat.isDirectory()).toBe(true);
-    expect(skillStat.isSymbolicLink()).toBe(false);
+    const copiedSkillDir = path.join(target, ".claude/skills/social-content");
+    const markerRaw = await readFile(path.join(copiedSkillDir, OWNERSHIP_MARKER_FILE), "utf8");
+    const marker = JSON.parse(markerRaw) as { managedBy: string; skill: string };
+    expect(marker.managedBy).toBe("pocketshout");
+    expect(marker.skill).toBe("social-content");
+
+    // Clean check passes
+    const cleanCheck = await installSkills({
+      sourceDir: SKILLS_DIR,
+      agents: ["claude"],
+      scope: "project",
+      targetRoot: target,
+      check: true,
+    });
+    expect(cleanCheck.ok).toBe(true);
+
+    // Mutate a nested reference file inside copied skill -> --check must detect drift!
+    await writeFile(
+      path.join(copiedSkillDir, "references", "platforms.md"),
+      "# Drifted content\n",
+      "utf8",
+    );
+
+    const driftedCheck = await installSkills({
+      sourceDir: SKILLS_DIR,
+      agents: ["claude"],
+      scope: "project",
+      targetRoot: target,
+      check: true,
+    });
+    expect(driftedCheck.ok).toBe(false);
+    const socialAction = driftedCheck.actions.find((a) => a.skill === "social-content");
+    expect(socialAction?.mode).toBe("check-mismatch");
+    expect(socialAction?.detail).toContain("modified references/platforms.md");
+
+    // Uninstall removes pocketshout-owned copied skills cleanly
+    const uninstalled = await installSkills({
+      sourceDir: SKILLS_DIR,
+      agents: ["claude"],
+      scope: "project",
+      targetRoot: target,
+      uninstall: true,
+    });
+    expect(uninstalled.ok).toBe(true);
+    await expect(lstat(copiedSkillDir)).rejects.toThrow();
+  });
+
+  it("preserves non-pocketshout user directories and foreign symlinks on install and --uninstall", async () => {
+    const target = await makeTempDir();
+    const foreignOrigin = await makeTempDir();
+    await writeFile(path.join(foreignOrigin, "SKILL.md"), "# User custom linked skill\n", "utf8");
+
+    const claudeSkillsDir = path.join(target, ".claude/skills");
+    const userDir = path.join(claudeSkillsDir, "market-research");
+    const foreignLink = path.join(claudeSkillsDir, "social-content");
+
+    await mkdir(userDir, { recursive: true });
+    await writeFile(path.join(userDir, "SKILL.md"), "# My private non-pocketshout skill\n", "utf8");
+    await symlink(foreignOrigin, foreignLink, process.platform === "win32" ? "junction" : "dir");
+
+    // Install without --force must refuse to overwrite both foreign entries while installing the other 5
+    const installRes = await installSkills({
+      sourceDir: SKILLS_DIR,
+      agents: ["claude"],
+      scope: "project",
+      targetRoot: target,
+    });
+    expect(installRes.ok).toBe(false);
+    expect(installRes.warnings.length).toBe(2);
+    expect(installRes.actions.find((a) => a.skill === "market-research")?.mode).toBe("conflict");
+    expect(installRes.actions.find((a) => a.skill === "social-content")?.mode).toBe("conflict");
+    expect(installRes.actions.find((a) => a.skill === "brand-research")?.mode).toBe("symlink");
+
+    // Verify both user entries remain intact
+    expect(await readFile(path.join(userDir, "SKILL.md"), "utf8")).toBe(
+      "# My private non-pocketshout skill\n",
+    );
+    expect((await lstat(foreignLink)).isSymbolicLink()).toBe(true);
+
+    // Uninstall without --force must preserve both foreign entries while removing the 5 owned symlinks
+    const uninstallRes = await installSkills({
+      sourceDir: SKILLS_DIR,
+      agents: ["claude"],
+      scope: "project",
+      targetRoot: target,
+      uninstall: true,
+    });
+    expect(uninstallRes.ok).toBe(false);
+    expect(uninstallRes.actions.find((a) => a.skill === "market-research")?.mode).toBe("conflict");
+    expect(uninstallRes.actions.find((a) => a.skill === "social-content")?.mode).toBe("conflict");
+    expect(uninstallRes.actions.find((a) => a.skill === "brand-research")?.mode).toBe("uninstall");
+
+    expect(await readFile(path.join(userDir, "SKILL.md"), "utf8")).toBe(
+      "# My private non-pocketshout skill\n",
+    );
+    expect((await lstat(foreignLink)).isSymbolicLink()).toBe(true);
+    await expect(lstat(path.join(claudeSkillsDir, "brand-research"))).rejects.toThrow();
+
+    // Explicit --force overrides ownership protection when user asks for it
+    const forceRes = await installSkills({
+      sourceDir: SKILLS_DIR,
+      agents: ["claude"],
+      scope: "project",
+      targetRoot: target,
+      force: true,
+    });
+    expect(forceRes.ok).toBe(true);
+    expect((await lstat(userDir)).isSymbolicLink()).toBe(true);
   });
 });

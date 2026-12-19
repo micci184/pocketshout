@@ -41,6 +41,7 @@ Usage:
       --dry-run            Preview planned actions without changing files
       --check              Verify installed skills match canonical source
       --uninstall          Remove installed pocketshout skills from target agents
+      --force              Override ownership checks when overwriting/removing non-pocketshout entries
 
   pocketshout screenshot [options]
       Capture product UI screenshots with Playwright.
@@ -140,6 +141,7 @@ async function runInstall(args: string[]): Promise<number> {
       "dry-run": { type: "boolean", default: false },
       check: { type: "boolean", default: false },
       uninstall: { type: "boolean", default: false },
+      force: { type: "boolean", default: false },
     },
   });
 
@@ -158,6 +160,7 @@ async function runInstall(args: string[]): Promise<number> {
     dryRun: values["dry-run"],
     check: values.check,
     uninstall: values.uninstall,
+    force: values.force,
   });
 
   for (const warning of summary.warnings) {
@@ -249,6 +252,7 @@ async function runOgp(args: string[]): Promise<number> {
   const outFile = values.out ?? path.join("marketing/assets/ogp", `${template}.png`);
   const rendered = await generateVisualCard({
     config: res.config,
+    configDir: path.dirname(path.resolve(values.config)),
     template,
     outFile,
     headline: values.headline,

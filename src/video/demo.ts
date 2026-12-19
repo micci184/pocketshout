@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ProductConfig } from "../config/schema.js";
@@ -65,58 +65,66 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
     ? path.join(resolvedOutDir, `${baseName}-frames`)
     : await mkdtemp(path.join(os.tmpdir(), "pocketshout-frames-"));
 
-  await mkdir(framesDir, { recursive: true });
-
-  const browser = await launchBrowser();
   try {
-    const context = await browser.newContext({
-      viewport: { width, height },
-      deviceScaleFactor: 1,
-    });
-    try {
-      const page = await context.newPage();
-      await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 30_000 });
+    await mkdir(framesDir, { recursive: true });
 
-      const maxScrollY = await page.evaluate(() =>
-        Math.max(0, Math.min(640, document.documentElement.scrollHeight - window.innerHeight)),
-      );
-
-      for (let i = 0; i < totalFrames; i++) {
-        if (options.scrollDemo !== false && maxScrollY > 0) {
-          // Smooth ease-in-out scroll down and back to top for a clean seamless loop
-          const progress = i / Math.max(1, totalFrames - 1);
-          const wave = progress <= 0.5 ? progress * 2 : (1 - progress) * 2;
-          const eased = wave < 0.5 ? 2 * wave * wave : 1 - Math.pow(-2 * wave + 2, 2) / 2;
-          const y = Math.round(maxScrollY * eased);
-          await page.evaluate((scrollTop) => window.scrollTo(0, scrollTop), y);
+    if (keepFramesDir) {
+      const existingEntries = await readdir(framesDir, { withFileTypes: true }).catch(() => []);
+      for (const entry of existingEntries) {
+        if (entry.isFile() && /^frame-\d+\.png$/.test(entry.name)) {
+          await rm(path.join(framesDir, entry.name), { force: true });
         }
+      }
+    }
 
-        const frameFile = path.join(framesDir, `frame-${String(i + 1).padStart(4, "0")}.png`);
-        await page.screenshot({ path: frameFile, type: "png" });
+    const browser = await launchBrowser();
+    try {
+      const context = await browser.newContext({
+        viewport: { width, height },
+        deviceScaleFactor: 1,
+      });
+      try {
+        const page = await context.newPage();
+        await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 30_000 });
+
+        const maxScrollY = await page.evaluate(() =>
+          Math.max(0, Math.min(640, document.documentElement.scrollHeight - window.innerHeight)),
+        );
+
+        for (let i = 0; i < totalFrames; i++) {
+          if (options.scrollDemo !== false && maxScrollY > 0) {
+            const progress = i / Math.max(1, totalFrames - 1);
+            const wave = progress <= 0.5 ? progress * 2 : (1 - progress) * 2;
+            const eased = wave < 0.5 ? 2 * wave * wave : 1 - Math.pow(-2 * wave + 2, 2) / 2;
+            const y = Math.round(maxScrollY * eased);
+            await page.evaluate((scrollTop) => window.scrollTo(0, scrollTop), y);
+          }
+
+          const frameFile = path.join(framesDir, `frame-${String(i + 1).padStart(4, "0")}.png`);
+          await page.screenshot({ path: frameFile, type: "png" });
+        }
+      } finally {
+        await context.close();
       }
     } finally {
-      await context.close();
+      await browser.close();
     }
-  } finally {
-    await browser.close();
-  }
 
-  const warnings: string[] = [];
-  if (!ffmpeg.available) {
-    warnings.push(ffmpeg.installHint);
-    return {
-      frameCount: totalFrames,
-      framesDir,
-      ffmpegAvailable: false,
-      warnings,
-    };
-  }
+    const warnings: string[] = [];
+    if (!ffmpeg.available) {
+      warnings.push(ffmpeg.installHint);
+      return {
+        frameCount: totalFrames,
+        framesDir,
+        ffmpegAvailable: false,
+        warnings,
+      };
+    }
 
-  const framePattern = path.join(framesDir, "frame-%04d.png");
-  let mp4Path: string | undefined;
-  let gifPath: string | undefined;
+    const framePattern = path.join(framesDir, "frame-%04d.png");
+    let mp4Path: string | undefined;
+    let gifPath: string | undefined;
 
-  try {
     if (format === "both" || format === "mp4") {
       mp4Path = await encodeFramesToMp4(framePattern, path.join(resolvedOutDir, `${baseName}.mp4`), {
         fps,
@@ -131,15 +139,17 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
         width: Math.min(960, width),
       });
     }
-  } finally {
-    await rm(framesDir, { recursive: true, force: true });
-  }
 
-  return {
-    frameCount: totalFrames,
-    mp4Path,
-    gifPath,
-    ffmpegAvailable: true,
-    warnings,
-  };
+    return {
+      frameCount: totalFrames,
+      mp4Path,
+      gifPath,
+      ffmpegAvailable: true,
+      warnings,
+    };
+  } finally {
+    if (!keepFramesDir) {
+      await rm(framesDir, { recursive: true, force: true });
+    }
+  }
 }

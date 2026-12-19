@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -19,6 +19,50 @@ export const FFMPEG_INSTALL_HINT = [
   "  - Ubuntu / Debian:  sudo apt update && sudo apt install -y ffmpeg",
   "  - Windows (winget): winget install Gyan.FFmpeg",
 ].join("\n");
+
+const PROTOCOL_PREFIX_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
+
+export function validateFfmpegPath(rawPath: string, label: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes("\0")) {
+    throw new Error(`Invalid ${label} path for ffmpeg: must be a non-empty local filesystem path.`);
+  }
+  if (trimmed.startsWith("-")) {
+    throw new Error(`Unsafe ${label} path for ffmpeg (leading '-'): '${rawPath}'`);
+  }
+  if (PROTOCOL_PREFIX_RE.test(trimmed) && !WINDOWS_DRIVE_RE.test(trimmed)) {
+    throw new Error(`Protocol-style ${label} paths are not allowed for ffmpeg: '${rawPath}'`);
+  }
+  const resolved = path.resolve(trimmed);
+  if (resolved.startsWith("-")) {
+    throw new Error(`Resolved ${label} path starts with '-': '${resolved}'`);
+  }
+  return resolved;
+}
+
+function validateBoundedInt(
+  value: number | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+  label: string,
+): number {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new Error(`Invalid ${label}: expected a finite number between ${min} and ${max}.`);
+  }
+  return Math.round(value);
+}
+
+function buildEvenScaleFilter(maxWidth: number | undefined): string {
+  if (maxWidth === undefined) {
+    return "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+  }
+  const bounded = validateBoundedInt(maxWidth, 1280, 320, 3840, "maxWidth");
+  const evenMax = Math.floor(bounded / 2) * 2;
+  return `scale='trunc(min(${evenMax},iw)/2)*2':-2:flags=lanczos`;
+}
 
 export async function checkFfmpeg(): Promise<FfmpegCheckResult> {
   try {
@@ -51,24 +95,20 @@ export function buildMp4Args(
   outputPath: string,
   options: Mp4Options = {},
 ): string[] {
-  const fps = Math.max(1, Math.min(60, Math.round(options.fps ?? 30)));
-  const crf = Math.max(14, Math.min(35, Math.round(options.crf ?? 22)));
-  const vfParts: string[] = [];
-
-  if (options.maxWidth && options.maxWidth >= 320) {
-    vfParts.push(`scale='min(${Math.round(options.maxWidth)},iw)':-2:flags=lanczos`);
-  } else {
-    vfParts.push("scale=trunc(iw/2)*2:trunc(ih/2)*2");
-  }
+  const safeInput = validateFfmpegPath(inputPath, "input");
+  const safeOutput = validateFfmpegPath(outputPath, "output");
+  const fps = validateBoundedInt(options.fps, 30, 1, 60, "fps");
+  const crf = validateBoundedInt(options.crf, 22, 14, 35, "crf");
+  const scaleFilter = buildEvenScaleFilter(options.maxWidth);
 
   return [
     "-y",
     "-i",
-    inputPath,
+    safeInput,
     "-r",
     String(fps),
     "-vf",
-    vfParts.join(","),
+    scaleFilter,
     "-c:v",
     "libx264",
     "-preset",
@@ -80,7 +120,7 @@ export function buildMp4Args(
     "-movflags",
     "+faststart",
     "-an",
-    outputPath,
+    safeOutput,
   ];
 }
 
@@ -89,24 +129,20 @@ export function buildMp4FromFramesArgs(
   outputPath: string,
   options: Mp4Options = {},
 ): string[] {
-  const inputFps = Math.max(1, Math.min(60, Math.round(options.fps ?? 10)));
-  const crf = Math.max(14, Math.min(35, Math.round(options.crf ?? 20)));
-  const vfParts: string[] = [];
-
-  if (options.maxWidth && options.maxWidth >= 320) {
-    vfParts.push(`scale='min(${Math.round(options.maxWidth)},iw)':-2:flags=lanczos`);
-  } else {
-    vfParts.push("scale=trunc(iw/2)*2:trunc(ih/2)*2");
-  }
+  const safePattern = validateFfmpegPath(framePattern, "framePattern");
+  const safeOutput = validateFfmpegPath(outputPath, "output");
+  const inputFps = validateBoundedInt(options.fps, 10, 1, 60, "fps");
+  const crf = validateBoundedInt(options.crf, 20, 14, 35, "crf");
+  const scaleFilter = buildEvenScaleFilter(options.maxWidth);
 
   return [
     "-y",
     "-framerate",
     String(inputFps),
     "-i",
-    framePattern,
+    safePattern,
     "-vf",
-    vfParts.join(","),
+    scaleFilter,
     "-c:v",
     "libx264",
     "-preset",
@@ -118,7 +154,7 @@ export function buildMp4FromFramesArgs(
     "-movflags",
     "+faststart",
     "-an",
-    outputPath,
+    safeOutput,
   ];
 }
 
@@ -132,15 +168,17 @@ export function buildGifPaletteArgs(
   palettePath: string,
   options: GifOptions = {},
 ): string[] {
-  const fps = Math.max(1, Math.min(30, Math.round(options.fps ?? 12)));
-  const width = Math.max(320, Math.min(1920, Math.round(options.width ?? 960)));
+  const safeInput = validateFfmpegPath(inputPath, "input");
+  const safePalette = validateFfmpegPath(palettePath, "palette");
+  const fps = validateBoundedInt(options.fps, 12, 1, 30, "fps");
+  const width = validateBoundedInt(options.width, 960, 320, 1920, "width");
   return [
     "-y",
     "-i",
-    inputPath,
+    safeInput,
     "-vf",
     `fps=${fps},scale=${width}:-1:flags=lanczos,palettegen=stats_mode=diff`,
-    palettePath,
+    safePalette,
   ];
 }
 
@@ -150,17 +188,20 @@ export function buildGifEncodeArgs(
   outputPath: string,
   options: GifOptions = {},
 ): string[] {
-  const fps = Math.max(1, Math.min(30, Math.round(options.fps ?? 12)));
-  const width = Math.max(320, Math.min(1920, Math.round(options.width ?? 960)));
+  const safeInput = validateFfmpegPath(inputPath, "input");
+  const safePalette = validateFfmpegPath(palettePath, "palette");
+  const safeOutput = validateFfmpegPath(outputPath, "output");
+  const fps = validateBoundedInt(options.fps, 12, 1, 30, "fps");
+  const width = validateBoundedInt(options.width, 960, 320, 1920, "width");
   return [
     "-y",
     "-i",
-    inputPath,
+    safeInput,
     "-i",
-    palettePath,
+    safePalette,
     "-lavfi",
     `fps=${fps},scale=${width}:-1:flags=lanczos [x]; [x][1:v] paletteuse=dither=bayer:bayer_scale=5`,
-    outputPath,
+    safeOutput,
   ];
 }
 
@@ -169,17 +210,19 @@ export function buildGifPaletteFromFramesArgs(
   palettePath: string,
   options: GifOptions = {},
 ): string[] {
-  const fps = Math.max(1, Math.min(30, Math.round(options.fps ?? 10)));
-  const width = Math.max(320, Math.min(1920, Math.round(options.width ?? 960)));
+  const safePattern = validateFfmpegPath(framePattern, "framePattern");
+  const safePalette = validateFfmpegPath(palettePath, "palette");
+  const fps = validateBoundedInt(options.fps, 10, 1, 30, "fps");
+  const width = validateBoundedInt(options.width, 960, 320, 1920, "width");
   return [
     "-y",
     "-framerate",
     String(fps),
     "-i",
-    framePattern,
+    safePattern,
     "-vf",
     `scale=${width}:-1:flags=lanczos,palettegen=stats_mode=diff`,
-    palettePath,
+    safePalette,
   ];
 }
 
@@ -189,19 +232,22 @@ export function buildGifEncodeFromFramesArgs(
   outputPath: string,
   options: GifOptions = {},
 ): string[] {
-  const fps = Math.max(1, Math.min(30, Math.round(options.fps ?? 10)));
-  const width = Math.max(320, Math.min(1920, Math.round(options.width ?? 960)));
+  const safePattern = validateFfmpegPath(framePattern, "framePattern");
+  const safePalette = validateFfmpegPath(palettePath, "palette");
+  const safeOutput = validateFfmpegPath(outputPath, "output");
+  const fps = validateBoundedInt(options.fps, 10, 1, 30, "fps");
+  const width = validateBoundedInt(options.width, 960, 320, 1920, "width");
   return [
     "-y",
     "-framerate",
     String(fps),
     "-i",
-    framePattern,
+    safePattern,
     "-i",
-    palettePath,
+    safePalette,
     "-lavfi",
     `scale=${width}:-1:flags=lanczos [x]; [x][1:v] paletteuse=dither=bayer:bayer_scale=5`,
-    outputPath,
+    safeOutput,
   ];
 }
 
@@ -210,12 +256,13 @@ export async function convertToMp4(
   outputPath: string,
   options: Mp4Options = {},
 ): Promise<string> {
-  const args = buildMp4Args(path.resolve(inputPath), path.resolve(outputPath), options);
+  const resolvedOutput = validateFfmpegPath(outputPath, "output");
+  const args = buildMp4Args(inputPath, resolvedOutput, options);
   await execFileAsync("ffmpeg", args, {
     shell: false,
     timeout: 120_000,
   });
-  return path.resolve(outputPath);
+  return resolvedOutput;
 }
 
 export async function convertToGif(
@@ -223,12 +270,10 @@ export async function convertToGif(
   outputPath: string,
   options: GifOptions = {},
 ): Promise<string> {
-  const resolvedInput = path.resolve(inputPath);
-  const resolvedOutput = path.resolve(outputPath);
-  const palettePath = path.join(
-    os.tmpdir(),
-    `pocketshout-palette-${process.pid}-${Date.now()}.png`,
-  );
+  const resolvedInput = validateFfmpegPath(inputPath, "input");
+  const resolvedOutput = validateFfmpegPath(outputPath, "output");
+  const paletteDir = await mkdtemp(path.join(os.tmpdir(), "pocketshout-palette-"));
+  const palettePath = path.join(paletteDir, "palette.png");
 
   try {
     await execFileAsync("ffmpeg", buildGifPaletteArgs(resolvedInput, palettePath, options), {
@@ -240,7 +285,7 @@ export async function convertToGif(
       timeout: 120_000,
     });
   } finally {
-    await rm(palettePath, { force: true });
+    await rm(paletteDir, { recursive: true, force: true });
   }
 
   return resolvedOutput;
@@ -251,7 +296,7 @@ export async function encodeFramesToMp4(
   outputPath: string,
   options: Mp4Options = {},
 ): Promise<string> {
-  const resolvedOutput = path.resolve(outputPath);
+  const resolvedOutput = validateFfmpegPath(outputPath, "output");
   const args = buildMp4FromFramesArgs(framePattern, resolvedOutput, options);
   await execFileAsync("ffmpeg", args, {
     shell: false,
@@ -265,11 +310,9 @@ export async function encodeFramesToGif(
   outputPath: string,
   options: GifOptions = {},
 ): Promise<string> {
-  const resolvedOutput = path.resolve(outputPath);
-  const palettePath = path.join(
-    os.tmpdir(),
-    `pocketshout-palette-${process.pid}-${Date.now()}.png`,
-  );
+  const resolvedOutput = validateFfmpegPath(outputPath, "output");
+  const paletteDir = await mkdtemp(path.join(os.tmpdir(), "pocketshout-palette-"));
+  const palettePath = path.join(paletteDir, "palette.png");
 
   try {
     await execFileAsync("ffmpeg", buildGifPaletteFromFramesArgs(framePattern, palettePath, options), {
@@ -285,7 +328,7 @@ export async function encodeFramesToGif(
       },
     );
   } finally {
-    await rm(palettePath, { force: true });
+    await rm(paletteDir, { recursive: true, force: true });
   }
 
   return resolvedOutput;

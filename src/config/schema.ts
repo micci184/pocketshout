@@ -18,6 +18,8 @@ export const SUPPORTED_CHANNELS = [
   "bluesky",
 ] as const;
 
+export const SAFE_RELATIVE_PATH_RE = /^\/(?!\/)[^\\]*$/;
+
 const hexColorSchema = z
   .string()
   .trim()
@@ -53,8 +55,9 @@ const screenshotSpecSchema = z.object({
     .string()
     .trim()
     .min(1)
-    .refine((value) => value.startsWith("/"), {
-      message: "Screenshot path must start with '/'",
+    .regex(SAFE_RELATIVE_PATH_RE, {
+      message:
+        "Screenshot path must be a single-origin path starting with '/' (no '//' or '\\')",
     }),
   viewport: z.object({
     width: z.number().int().min(320).max(3840),
@@ -174,6 +177,7 @@ export const FORBIDDEN_SECRET_KEYS = new Set([
   "secret_key",
   "password",
   "passwd",
+  "token",
   "access_token",
   "refresh_token",
   "auth_token",
@@ -182,15 +186,51 @@ export const FORBIDDEN_SECRET_KEYS = new Set([
   "client_secret",
   "webhook_secret",
   "session_secret",
+  "credentials",
 ]);
 
+const FORBIDDEN_SECRET_KEY_SUFFIXES = [
+  "_api_key",
+  "_apikey",
+  "_secret",
+  "_secret_key",
+  "_password",
+  "_passwd",
+  "_token",
+  "_private_key",
+  "_access_key",
+  "_client_secret",
+] as const;
+
+export function normalizeKeyName(key: string): string {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[-\s]+/g, "_")
+    .toLowerCase();
+}
+
+export function isForbiddenSecretKey(key: string): boolean {
+  const normalized = normalizeKeyName(key);
+  if (FORBIDDEN_SECRET_KEYS.has(normalized)) {
+    return true;
+  }
+  return FORBIDDEN_SECRET_KEY_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+}
+
 export const SECRET_VALUE_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
-  { label: "OpenAI / Stripe style secret key", pattern: /\bsk-[A-Za-z0-9_-]{16,}\b/ },
+  { label: "OpenAI scoped API key", pattern: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}\b/ },
+  { label: "OpenAI secret key", pattern: /\bsk-[A-Za-z0-9]{20,}\b/ },
+  { label: "Stripe API key", pattern: /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/ },
+  { label: "Stripe webhook secret", pattern: /\bwhsec_[A-Za-z0-9]{16,}\b/ },
   { label: "GitHub classic token", pattern: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/ },
   { label: "GitHub fine-grained PAT", pattern: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/ },
+  { label: "GitLab PAT", pattern: /\bglpat[-_][A-Za-z0-9_-]{20,}\b/ },
+  { label: "npm access token", pattern: /\bnpm_[A-Za-z0-9]{20,}\b/ },
   { label: "Slack token", pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/ },
-  { label: "AWS access key ID", pattern: /\bAKIA[0-9A-Z]{16}\b/ },
+  { label: "AWS access key ID", pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
   { label: "Google API key", pattern: /\bAIza[0-9A-Za-z_-]{35}\b/ },
+  { label: "JSON Web Token", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/ },
+  { label: "URL with embedded credentials", pattern: /\bhttps?:\/\/[^/\s:@]+:[^/\s@]+@[^\s/]+/i },
   { label: "Bearer token", pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b/ },
   { label: "PEM private key", pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
 ];
@@ -216,7 +256,7 @@ export function detectForbiddenKeys(value: unknown, pathPrefix = ""): string[] {
   if (value !== null && typeof value === "object") {
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
       const nextPath = pathPrefix ? `${pathPrefix}.${key}` : key;
-      if (FORBIDDEN_SECRET_KEYS.has(key.toLowerCase())) {
+      if (isForbiddenSecretKey(key)) {
         findings.push(`Forbidden secret key '${nextPath}' is not allowed in product config`);
       }
       findings.push(...detectForbiddenKeys(nested, nextPath));

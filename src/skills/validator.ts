@@ -75,6 +75,29 @@ async function findNestedSkillFiles(dir: string, depth: number): Promise<string[
   return found;
 }
 
+async function collectAllFiles(dir: string): Promise<string[]> {
+  const files: string[] = [];
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectAllFiles(full)));
+    } else if (entry.isFile()) {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+function isLikelyBinary(buf: Buffer): boolean {
+  const sampleLen = Math.min(buf.length, 4096);
+  for (let i = 0; i < sampleLen; i++) {
+    if (buf[i] === 0) return true;
+  }
+  return false;
+}
+
 export async function validateSkillsDirectory(skillsRoot: string): Promise<SkillValidationResult> {
   const resolvedRoot = path.resolve(skillsRoot);
   const issues: SkillValidationIssue[] = [];
@@ -145,12 +168,19 @@ export async function validateSkillsDirectory(skillsRoot: string): Promise<Skill
       });
     }
 
-    for (const secretFinding of detectSecretsInText(rawContent)) {
-      issues.push({
-        skill: dirName,
-        file: skillMdPath,
-        message: secretFinding,
-      });
+    // Scan all text files under skills/<name>/ (SKILL.md, references/, scripts/, assets/)
+    const allSkillFiles = await collectAllFiles(skillDir);
+    for (const filePath of allSkillFiles) {
+      const buf = await readFile(filePath);
+      if (isLikelyBinary(buf)) continue;
+      const text = buf.toString("utf8");
+      for (const secretFinding of detectSecretsInText(text)) {
+        issues.push({
+          skill: dirName,
+          file: filePath,
+          message: secretFinding,
+        });
+      }
     }
 
     const extracted = extractFrontmatter(rawContent);
@@ -265,7 +295,6 @@ export async function validateSkillsDirectory(skillsRoot: string): Promise<Skill
       }
     }
 
-    // Verify local markdown references under references/, scripts/, assets/ exist when linked
     const relLinkRegex = /\[[^\]]+\]\(((?:references|scripts|assets)\/[^)#\s]+)\)/g;
     for (const match of extracted.body.matchAll(relLinkRegex)) {
       const relTarget = match[1];
