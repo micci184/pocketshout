@@ -43,7 +43,7 @@ Generate factual, brand-consistent screenshots, OGP images, and SNS share cards 
      --out marketing/assets/screenshots
    ```
    - Optional flags: `--url http://localhost:5173`, `--preset desktop|mobile|wide|all`, `--reduced-motion`.
-3. **Generate OGP & SNS share cards** (optionally embedding a real screenshot captured in Step 2):
+3. **Generate OGP & SNS share cards** (screenshot is optional—omitting `--screenshot` switches cleanly to a balanced 1-column hero or `key_features` summary card layout instead of an empty placeholder):
    ```bash
    npx pocketshout ogp \
      --config product.yaml \
@@ -54,9 +54,10 @@ Generate factual, brand-consistent screenshots, OGP images, and SNS share cards 
    npx pocketshout ogp \
      --config product.yaml \
      --template release-card \
-     --screenshot marketing/assets/screenshots/home-desktop.png \
      --out marketing/assets/ogp/release-card.png
    ```
+   - **Wordmark logos**: Set `brand.logo_type: "wordmark"` in `product.yaml` (default: `"icon"`) or pass `--hide-product-name` so wordmark logos do not duplicate the adjacent text product name.
+   - **Multilingual & Japanese/CJK cards**: Pass `--lang <bcp47>` (e.g., `--lang ja`), `--headline <text>`, `--one-liner <text>`, `--badge <text>`, and `--footer <text>` to override copy and `<html lang>` with CJK-friendly phrase wrapping (`word-break: auto-phrase; line-break: strict;`). All text inputs are strictly HTML-escaped.
 4. **Verify every generated asset**:
    - Inspect dimensions, text wrapping (especially EN/JA text), contrast legibility, and confirm no sensitive data or clipped UI elements appear.
    - Write an asset inventory note at `marketing/assets/README.md` listing file paths, dimensions, alt text suggestions, and intended channels.

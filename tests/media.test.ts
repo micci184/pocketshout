@@ -1,10 +1,15 @@
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadProductConfig } from "../src/config/schema.js";
-import { recordProductDemo } from "../src/video/demo.js";
+import {
+  MAX_DEMO_STEPS,
+  MAX_STEP_WAIT_MS,
+  recordProductDemo,
+  validateDemoStepsString,
+} from "../src/video/demo.js";
 import {
   buildGifEncodeArgs,
   buildGifPaletteArgs,
@@ -13,14 +18,17 @@ import {
   checkFfmpeg,
   validateFfmpegPath,
 } from "../src/video/ffmpeg.js";
-import { resolveChromiumExecutablePath } from "../src/visual/browser.js";
+import { launchBrowser, resolveChromiumExecutablePath } from "../src/visual/browser.js";
 import {
+  buildVisualCardHtml,
   escapeHtml,
   generateVisualCard,
   renderTemplateHtml,
   resolveConfigRelativeAsset,
+  resolveVisualLang,
   safeHexColor,
   sanitizeFontFamily,
+  type VisualTemplateName,
 } from "../src/visual/ogp.js";
 import {
   assertSafeHttpUrl,
@@ -164,6 +172,7 @@ describe("media security & argument builders", () => {
             colors: { brand: "", primary: "", background: "", surface: "", text: "", muted: "", accent: "", danger: "" },
             fonts: { display: "system-ui", body: "system-ui" },
             logo_path: "",
+            logo_type: "icon",
           },
           languages: { primary: "en", supported: ["en"] },
           channels: { targets: ["x"] },
@@ -208,6 +217,217 @@ describe("media security & argument builders", () => {
     });
     expect(gifArgs).toContain(path.resolve("/tmp/out.gif"));
     expect(gifArgs.some((a) => a.includes("paletteuse"))).toBe(true);
+  });
+
+  it("renders balanced no-screenshot layouts without preview-placeholder and preserves 2-column screenshot showcase", async () => {
+    const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+    const cfg = await loadProductConfig(cfgPath);
+    expect(cfg.ok && cfg.config).toBeTruthy();
+
+    const templates: VisualTemplateName[] = ["ogp", "social-square", "release-card"];
+    for (const template of templates) {
+      const noShot = await buildVisualCardHtml({
+        config: cfg.config!,
+        configDir: path.dirname(cfgPath),
+        template,
+      });
+      expect(noShot.html).toContain("no-screenshot");
+      expect(noShot.html).not.toContain("preview-placeholder");
+      expect(noShot.html).not.toContain("placeholder-title");
+      expect(noShot.html).not.toContain("placeholder-sub");
+      if (template === "social-square" || template === "release-card") {
+        expect(noShot.html).toContain("Random 1:1 matching");
+      }
+    }
+
+    const tmp = await makeTempDir();
+    const fakeShot = path.join(tmp, "shot.png");
+    await writeFile(fakeShot, Buffer.from("89504e470d0a1a0a", "hex"));
+
+    for (const template of templates) {
+      const withShot = await buildVisualCardHtml({
+        config: cfg.config!,
+        configDir: path.dirname(cfgPath),
+        template,
+        screenshotPath: fakeShot,
+      });
+      expect(withShot.html).toContain("has-screenshot");
+      expect(withShot.html).toContain('class="preview-frame"');
+      expect(withShot.html).toContain("data:image/png;base64,");
+    }
+  });
+
+  it("handles wordmark logo_type and --hide-product-name without duplicating product name", async () => {
+    const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+    const cfg = await loadProductConfig(cfgPath);
+    expect(cfg.ok && cfg.config).toBeTruthy();
+
+    const tmp = await makeTempDir();
+    const logoSvg = path.join(tmp, "wordmark.svg");
+    await writeFile(logoSvg, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 32"><text y="24">chatpop</text></svg>', "utf8");
+
+    const wordmarkConfig = {
+      ...cfg.config!,
+      brand: { ...cfg.config!.brand, logo_type: "wordmark" as const },
+    };
+
+    // Wordmark + rendered logo => suppresses adjacent product-name
+    const withWordmarkLogo = await buildVisualCardHtml({
+      config: wordmarkConfig,
+      template: "ogp",
+      logoPath: logoSvg,
+    });
+    expect(withWordmarkLogo.html).toContain("brand-logo--wordmark");
+    expect(withWordmarkLogo.html).not.toContain('<span class="product-name">');
+
+    // Wordmark WITHOUT logo => still shows product-name next to brand-dot
+    const wordmarkWithoutLogo = await buildVisualCardHtml({
+      config: wordmarkConfig,
+      template: "ogp",
+    });
+    expect(wordmarkWithoutLogo.html).toContain('class="brand-dot"');
+    expect(wordmarkWithoutLogo.html).toContain('<span class="product-name">chatpop</span>');
+
+    // Icon logo => keeps product-name by default
+    const iconWithLogo = await buildVisualCardHtml({
+      config: cfg.config!,
+      template: "ogp",
+      logoPath: logoSvg,
+    });
+    expect(iconWithLogo.html).toContain('<span class="product-name">chatpop</span>');
+
+    // Explicit --hide-product-name => suppresses product-name even for icon logo
+    const hiddenByFlag = await buildVisualCardHtml({
+      config: cfg.config!,
+      template: "ogp",
+      logoPath: logoSvg,
+      hideProductName: true,
+    });
+    expect(hiddenByFlag.html).not.toContain('<span class="product-name">');
+  });
+
+  it("supports --lang, --one-liner, --footer overrides with strict validation, escaping, and CJK wrapping", async () => {
+    const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+    const cfg = await loadProductConfig(cfgPath);
+    expect(cfg.ok && cfg.config).toBeTruthy();
+
+    expect(resolveVisualLang(undefined, cfg.config!)).toBe("en");
+    expect(resolveVisualLang("ja", cfg.config!)).toBe("ja");
+    expect(resolveVisualLang("zh-Hans", cfg.config!)).toBe("zh-Hans");
+    expect(() => resolveVisualLang("", cfg.config!)).toThrow(/Invalid --lang/);
+    expect(() => resolveVisualLang('ja" onload="alert(1)', cfg.config!)).toThrow(/Invalid --lang/);
+    expect(() => resolveVisualLang("english", cfg.config!)).toThrow(/Invalid --lang/);
+
+    const rendered = await buildVisualCardHtml({
+      config: cfg.config!,
+      template: "ogp",
+      lang: "ja",
+      headline: "知らない誰かと、ちょっとだけ。",
+      oneLiner: '<b>Cloudflare Workers</b> & Durable Objects で動く匿名チャット',
+      footer: 'github.com/micci184/chatpop <script>x</script>',
+    });
+
+    expect(rendered.html).toContain('<html lang="ja">');
+    expect(rendered.html).toContain("word-break: auto-phrase;");
+    expect(rendered.html).toContain("line-break: strict;");
+    expect(rendered.html).toContain("overflow-wrap: anywhere;");
+    expect(rendered.html).toContain("知らない誰かと、ちょっとだけ。");
+    expect(rendered.html).toContain("&lt;b&gt;Cloudflare Workers&lt;/b&gt; &amp; Durable Objects で動く匿名チャット");
+    expect(rendered.html).toContain("github.com/micci184/chatpop &lt;script&gt;x&lt;/script&gt;");
+    expect(rendered.html).not.toContain("<script>x</script>");
+  });
+
+  it("validates declarative demo --steps YAML/JSON strictly and enforces security guardrails", () => {
+    const validYaml = `
+default_timeout_ms: 3000
+steps:
+  - action: wait
+    ms: 300
+  - action: fill
+    selector: "#query"
+    value: "hello demo"
+  - action: click
+    selector: "#submit"
+  - action: hover
+    selector: "#badge"
+  - action: press
+    key: "Enter"
+  - action: scroll
+    y: 200
+  - action: scroll
+    selector: "#footer"
+  - action: capture
+    count: 3
+    interval_ms: 50
+`;
+    const okYaml = validateDemoStepsString(validYaml, "yaml");
+    expect(okYaml.ok).toBe(true);
+    expect(okYaml.config?.steps).toHaveLength(8);
+    expect(okYaml.warnings).toEqual([]);
+
+    // Bare JSON array is also accepted
+    const okJson = validateDemoStepsString(
+      JSON.stringify([{ action: "wait", ms: 200 }, { action: "capture", count: 2 }]),
+      "json",
+    );
+    expect(okJson.ok).toBe(true);
+    expect(okJson.config?.steps).toHaveLength(2);
+
+    // Rejects arbitrary JS / unknown actions or extra fields
+    const evilEval = validateDemoStepsString(
+      JSON.stringify({ steps: [{ action: "evaluate", script: "alert(1)" }] }),
+      "json",
+    );
+    expect(evilEval.ok).toBe(false);
+
+    const extraField = validateDemoStepsString(
+      JSON.stringify({ steps: [{ action: "click", selector: "#btn", eval: "process.exit(1)" }] }),
+      "json",
+    );
+    expect(extraField.ok).toBe(false);
+
+    // Rejects excessive step count and unbounded wait
+    const tooMany = validateDemoStepsString(
+      JSON.stringify(Array.from({ length: MAX_DEMO_STEPS + 1 }, () => ({ action: "wait", ms: 10 }))),
+      "json",
+    );
+    expect(tooMany.ok).toBe(false);
+
+    const tooLongWait = validateDemoStepsString(
+      JSON.stringify([{ action: "wait", ms: MAX_STEP_WAIT_MS + 1 }]),
+      "json",
+    );
+    expect(tooLongWait.ok).toBe(false);
+
+    // Rejects scroll without selector/x/y and invalid press key
+    expect(validateDemoStepsString(JSON.stringify([{ action: "scroll" }]), "json").ok).toBe(false);
+    expect(
+      validateDemoStepsString(JSON.stringify([{ action: "press", key: "Enter; alert(1)" }]), "json").ok,
+    ).toBe(false);
+
+    // Rejects secrets and forbidden keys inside steps file
+    const fakeToken = ["ghp", "AbCdEfGhIjKlMnOpQrSt123456"].join("_");
+    const secretInFill = validateDemoStepsString(
+      JSON.stringify([{ action: "fill", selector: "#tok", value: fakeToken }]),
+      "json",
+    );
+    expect(secretInFill.ok).toBe(false);
+    expect(secretInFill.errors.some((e) => e.includes("Potential secret"))).toBe(true);
+
+    const forbiddenKeyInSteps = validateDemoStepsString(
+      `api_key: "nope"\nsteps:\n  - action: wait\n    ms: 100\n`,
+      "yaml",
+    );
+    expect(forbiddenKeyInSteps.ok).toBe(false);
+    expect(forbiddenKeyInSteps.errors.some((e) => e.includes("Forbidden secret key"))).toBe(true);
+
+    // Emits clear warning when filling a password-like selector with dummy data
+    const passwordWarn = validateDemoStepsString(
+      JSON.stringify([{ action: "fill", selector: "#demo-password", value: "dummy-pass" }]),
+      "json",
+    );
+    expect(passwordWarn.ok).toBe(true);
+    expect(passwordWarn.warnings.some((w) => w.includes("sensitive-looking field"))).toBe(true);
   });
 });
 
@@ -291,6 +511,422 @@ describe("Playwright & FFmpeg local smoke tests", async () => {
         expect(gifHeader).toMatch(/^GIF8[79]a$/);
       } finally {
         await server.close();
+      }
+    },
+  );
+
+  it.skipIf(!isCI && (!chromiumPath || !ffmpegStatus.available))(
+    "executes declarative --steps (wait/fill/click/hover/press/scroll/capture) against a local interactive page",
+    async () => {
+      if (isCI) {
+        expect(chromiumPath, "Chromium binary must be installed in CI").toBeTruthy();
+        expect(ffmpegStatus.available, "External ffmpeg CLI must be installed in CI").toBe(true);
+      }
+
+      const observedEvents: string[] = [];
+      const server = http.createServer((req, res) => {
+        const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+        if (reqUrl.pathname === "/event") {
+          const type = reqUrl.searchParams.get("type") ?? "";
+          const val = reqUrl.searchParams.get("val") ?? "";
+          observedEvents.push(`${type}:${val}`);
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(`<!doctype html>
+          <html>
+            <head>
+              <meta charset="utf-8" />
+              <title>interactive demo page</title>
+              <style>
+                body { margin: 0; padding: 32px; font-family: system-ui, sans-serif; background: #FAFAF2; color: #20251D; }
+                #badge { display: inline-block; padding: 8px 16px; background: #DDFC55; border: 2px solid #20251D; margin-top: 16px; }
+                #bottom { margin-top: 900px; padding: 24px; background: #EAEAE5; }
+              </style>
+            </head>
+            <body>
+              <h1>Interactive App</h1>
+              <input id="msg" type="text" placeholder="Type message" />
+              <button id="send" type="button">Send</button>
+              <div id="badge">Hover Target</div>
+              <pre id="log"></pre>
+              <footer id="bottom">Scrolled Footer</footer>
+              <script>
+                const log = document.getElementById("log");
+                const input = document.getElementById("msg");
+                function emit(type, val) {
+                  log.textContent += type + ":" + val + "\\n";
+                  const xhr = new XMLHttpRequest();
+                  xhr.open(
+                    "GET",
+                    "/event?type=" + encodeURIComponent(type) + "&val=" + encodeURIComponent(val),
+                    false,
+                  );
+                  xhr.send();
+                }
+                document.getElementById("send").addEventListener("click", () => emit("click", input.value));
+                document.getElementById("badge").addEventListener("mouseenter", () => emit("hover", "badge"));
+                input.addEventListener("keydown", (e) => {
+                  if (e.key === "Enter") emit("press", input.value);
+                });
+              </script>
+            </body>
+          </html>`);
+      });
+
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("Failed to bind interactive test server");
+      }
+      const url = `http://127.0.0.1:${address.port}/`;
+      const tmp = await makeTempDir();
+
+      try {
+        const stepsPath = path.join(tmp, "steps.yaml");
+        await writeFile(
+          stepsPath,
+          `default_timeout_ms: 4000
+steps:
+  - action: wait
+    ms: 150
+  - action: fill
+    selector: "#msg"
+    value: "hello interactive"
+  - action: click
+    selector: "#send"
+  - action: hover
+    selector: "#badge"
+  - action: press
+    selector: "#msg"
+    key: "Enter"
+  - action: scroll
+    selector: "#bottom"
+  - action: scroll
+    x: 0
+    y: 0
+  - action: capture
+    count: 3
+    interval_ms: 30
+`,
+          "utf8",
+        );
+
+        const result = await recordProductDemo({
+          url,
+          stepsPath,
+          outDir: path.join(tmp, "demo"),
+          baseName: "interactive",
+          width: 800,
+          height: 450,
+          format: "both",
+        });
+
+        expect(observedEvents).toContain("click:hello interactive");
+        expect(observedEvents).toContain("hover:badge");
+        expect(observedEvents).toContain("press:hello interactive");
+        expect(result.frameCount).toBeGreaterThanOrEqual(10);
+        expect(result.ffmpegAvailable).toBe(true);
+        expect(result.mp4Path).toBeTruthy();
+        expect(result.gifPath).toBeTruthy();
+        expect((await stat(result.mp4Path!)).size).toBeGreaterThan(1000);
+        expect((await stat(result.gifPath!)).size).toBeGreaterThan(1000);
+        expect(result.warnings).toEqual([]);
+
+        // Combining --steps with durationSec / scrollDemo: false warns clearly
+        const combined = await recordProductDemo({
+          url,
+          steps: [{ action: "wait", ms: 100, capture: true }],
+          durationSec: 4,
+          scrollDemo: false,
+          outDir: path.join(tmp, "demo-warn"),
+          baseName: "warned",
+          width: 640,
+          height: 360,
+          format: "mp4",
+        });
+        expect(combined.warnings.some((w) => w.includes("--duration"))).toBe(true);
+        expect(combined.warnings.some((w) => w.includes("--no-scroll"))).toBe(true);
+      } finally {
+        await server.close();
+      }
+    },
+  );
+
+  it.skipIf(!isCI && !chromiumPath)(
+    "blocks off-origin navigation, closes popups, and cleans up temp frames on step failure",
+    async () => {
+      if (isCI) {
+        expect(chromiumPath, "Chromium binary must be installed in CI").toBeTruthy();
+      }
+
+      let otherServerHits = 0;
+      const otherServer = http.createServer((_req, res) => {
+        otherServerHits += 1;
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end("<html><body><h1>Internal Admin</h1></body></html>");
+      });
+      await new Promise<void>((resolve) => otherServer.listen(0, "127.0.0.1", () => resolve()));
+      const otherAddr = otherServer.address();
+      if (!otherAddr || typeof otherAddr === "string") {
+        throw new Error("Failed to bind secondary test server");
+      }
+      const otherUrl = `http://127.0.0.1:${otherAddr.port}/internal-admin`;
+
+      const mainServer = http.createServer((req, res) => {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        if (req.url === "/popup") {
+          res.end("<html><body><h1>Same-origin popup</h1></body></html>");
+          return;
+        }
+        res.end(`<!doctype html>
+          <html>
+            <body>
+              <h1>Main App</h1>
+              <a id="off-origin" href="${otherUrl}">Off-origin Admin</a>
+              <a id="off-origin-popup" href="${otherUrl}" target="_blank" rel="noopener">Off-origin Popup</a>
+              <a id="same-origin-popup" href="/popup" target="_blank" rel="noopener">Same-origin Popup</a>
+            </body>
+          </html>`);
+      });
+      await new Promise<void>((resolve) => mainServer.listen(0, "127.0.0.1", () => resolve()));
+      const mainAddr = mainServer.address();
+      if (!mainAddr || typeof mainAddr === "string") {
+        throw new Error("Failed to bind main test server");
+      }
+      const mainUrl = `http://127.0.0.1:${mainAddr.port}/`;
+      const tmp = await makeTempDir();
+
+      const listPocketshoutTempDirs = async (): Promise<Set<string>> => {
+        const entries = await readdir(os.tmpdir());
+        return new Set(entries.filter((e) => e.startsWith("pocketshout-frames-")));
+      };
+
+      try {
+        // 1. Off-origin link click is aborted and throws; secondary server never receives a hit
+        await expect(
+          recordProductDemo({
+            url: mainUrl,
+            steps: [{ action: "click", selector: "#off-origin" }],
+            outDir: path.join(tmp, "off-origin"),
+            format: "mp4",
+          }),
+        ).rejects.toThrow(/off-origin/i);
+        expect(otherServerHits).toBe(0);
+
+        // 2. Off-origin popup is closed/aborted and secondary server never receives a hit
+        try {
+          const popupRes = await recordProductDemo({
+            url: mainUrl,
+            steps: [
+              { action: "click", selector: "#off-origin-popup" },
+              { action: "wait", ms: 100, capture: true },
+            ],
+            outDir: path.join(tmp, "off-origin-popup"),
+            format: "mp4",
+          });
+          // If popup closed before issuing network navigation, popup warning must be reported
+          expect(popupRes.warnings.some((w) => w.includes("popup"))).toBe(true);
+        } catch (err) {
+          expect(String(err)).toMatch(/off-origin/i);
+        }
+        expect(otherServerHits).toBe(0);
+
+        // 3. Same-origin popup is automatically closed with a warning while main page completes
+        const sameOriginPopup = await recordProductDemo({
+          url: mainUrl,
+          steps: [
+            { action: "click", selector: "#same-origin-popup" },
+            { action: "wait", ms: 100, capture: true },
+          ],
+          outDir: path.join(tmp, "same-origin-popup"),
+          format: "mp4",
+        });
+        expect(sameOriginPopup.warnings.some((w) => w.includes("popup"))).toBe(true);
+
+        // 4. Missing selector timeout rejects cleanly and cleans up temp frames directory
+        const beforeTmpDirs = await listPocketshoutTempDirs();
+        await expect(
+          recordProductDemo({
+            url: mainUrl,
+            steps: [{ action: "click", selector: "#nonexistent-element", timeout_ms: 300 }],
+            outDir: path.join(tmp, "timeout-fail"),
+            format: "mp4",
+          }),
+        ).rejects.toThrow();
+        const afterTmpDirs = await listPocketshoutTempDirs();
+        const leaked = [...afterTmpDirs].filter((d) => !beforeTmpDirs.has(d));
+        expect(leaked).toEqual([]);
+      } finally {
+        await mainServer.close();
+        await otherServer.close();
+      }
+    },
+  );
+
+  it.skipIf(!isCI && !chromiumPath)(
+    "applies CJK computed line-height in no-screenshot layouts and keeps footer inside canvas for long EN/JA copy",
+    async () => {
+      if (isCI) {
+        expect(chromiumPath, "Chromium binary must be installed in CI").toBeTruthy();
+      }
+
+      const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+      const cfg = await loadProductConfig(cfgPath);
+      expect(cfg.ok && cfg.config).toBeTruthy();
+
+      const tmp = await makeTempDir();
+      // Create a valid 1x1 PNG screenshot fixture for with-screenshot overflow checks
+      const dummyShot = path.join(tmp, "shot.png");
+      await writeFile(
+        dummyShot,
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      );
+
+      const browser = await launchBrowser();
+      try {
+        // 1. Measure computed CJK line-height ratios in no-screenshot mode across all templates
+        const jaChecks: Array<{
+          template: VisualTemplateName;
+          expectedTagline: number;
+          expectedOneLiner: number;
+          expectedFeature?: number;
+        }> = [
+          { template: "ogp", expectedTagline: 1.28, expectedOneLiner: 1.65 },
+          { template: "social-square", expectedTagline: 1.28, expectedOneLiner: 1.65, expectedFeature: 1.62 },
+          { template: "release-card", expectedTagline: 1.28, expectedOneLiner: 1.65, expectedFeature: 1.6 },
+        ];
+
+        for (const check of jaChecks) {
+          const built = await buildVisualCardHtml({
+            config: cfg.config!,
+            configDir: path.dirname(cfgPath),
+            template: check.template,
+            lang: "ja",
+            headline: "知らない誰かと、ちょっとだけ話せる匿名チャット",
+            oneLiner:
+              "Cloudflare Workers と Durable Objects で動く、登録不要・ログ保存なしの1対1ランダムマッチング匿名チャットです。",
+          });
+
+          const context = await browser.newContext({
+            viewport: { width: built.width, height: built.height },
+            deviceScaleFactor: 1,
+            offline: true,
+          });
+          try {
+            const page = await context.newPage();
+            await page.setContent(built.html, { waitUntil: "load" });
+            const ratios = await page.evaluate(() => {
+              const ratio = (sel: string): number | null => {
+                const el = document.querySelector(sel);
+                if (!el) return null;
+                const cs = getComputedStyle(el);
+                return Number.parseFloat(cs.lineHeight) / Number.parseFloat(cs.fontSize);
+              };
+              return {
+                tagline: ratio(".tagline"),
+                oneLiner: ratio(".one-liner"),
+                feature: ratio(".feature-item"),
+              };
+            });
+
+            expect(ratios.tagline, `${check.template} JA tagline ratio`).toBeCloseTo(
+              check.expectedTagline,
+              2,
+            );
+            expect(ratios.oneLiner, `${check.template} JA one-liner ratio`).toBeCloseTo(
+              check.expectedOneLiner,
+              2,
+            );
+            if (check.expectedFeature !== undefined) {
+              expect(ratios.feature, `${check.template} JA feature ratio`).toBeCloseTo(
+                check.expectedFeature,
+                2,
+              );
+            }
+          } finally {
+            await context.close();
+          }
+        }
+
+        // 2. Verify footer remains fully inside canvas for long EN and JA copy (with and without screenshot)
+        const longCases = [
+          {
+            label: "long-EN",
+            lang: "en",
+            headline:
+              "An extremely long headline that keeps going to test how the layout behaves when copy overflows the card",
+            oneLiner:
+              "A very long one-liner ".repeat(14).trim(),
+          },
+          {
+            label: "long-JA",
+            lang: "ja",
+            headline:
+              "非常に長い日本語の見出しテキストが複数行にわたって折り返された場合でもフッターが画面外に押し出されないことを検証するテスト見出し",
+            oneLiner:
+              "これは非常に長い日本語の説明文であり、複数行に折り返されてもレイアウトが崩れずフッターが常にキャンバス内に収まることを検証するためのサンプルテキストです。".repeat(3),
+          },
+        ];
+
+        const templates: VisualTemplateName[] = ["ogp", "social-square", "release-card"];
+        for (const template of templates) {
+          for (const longCase of longCases) {
+            for (const withShot of [false, true]) {
+              const built = await buildVisualCardHtml({
+                config: cfg.config!,
+                configDir: path.dirname(cfgPath),
+                template,
+                lang: longCase.lang,
+                headline: longCase.headline,
+                oneLiner: longCase.oneLiner,
+                screenshotPath: withShot ? dummyShot : undefined,
+              });
+
+              const context = await browser.newContext({
+                viewport: { width: built.width, height: built.height },
+                deviceScaleFactor: 1,
+                offline: true,
+              });
+              try {
+                const page = await context.newPage();
+                await page.setContent(built.html, { waitUntil: "load" });
+                const footerBox = await page.evaluate(() => {
+                  const footer = document.querySelector("footer.footer");
+                  if (!footer) return null;
+                  const rect = footer.getBoundingClientRect();
+                  return { top: rect.top, bottom: rect.bottom, height: rect.height };
+                });
+
+                expect(
+                  footerBox,
+                  `${template}/${longCase.label}/shot=${withShot} footer missing`,
+                ).not.toBeNull();
+                expect(
+                  footerBox!.top,
+                  `${template}/${longCase.label}/shot=${withShot} footer top`,
+                ).toBeGreaterThanOrEqual(0);
+                expect(
+                  footerBox!.bottom,
+                  `${template}/${longCase.label}/shot=${withShot} footer bottom <= ${built.height}`,
+                ).toBeLessThanOrEqual(built.height);
+                expect(
+                  footerBox!.height,
+                  `${template}/${longCase.label}/shot=${withShot} footer visible height`,
+                ).toBeGreaterThan(10);
+              } finally {
+                await context.close();
+              }
+            }
+          }
+        }
+      } finally {
+        await browser.close();
       }
     },
   );

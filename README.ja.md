@@ -41,8 +41,8 @@
 3. **クロスエージェント導入 & スキル検証 CLI**（`pocketshout install`: `--dry-run`, symlink＋Windows コピーフォールバック, `--check`, `--uninstall` / `pocketshout validate-skills`）
 4. **ローカルメディア生成 CLI & テンプレート**:
    - `pocketshout screenshot` — Playwright スクリーンショット撮影（desktop / mobile / wide / カスタム定義）
-   - `pocketshout ogp` — Playwright `HTML/CSS/SVG -> PNG` による OGP（`1200x630`）・スクエア（`1080x1080`）・リリースカード（`1200x675`）生成（`templates/visual/`）
-   - `pocketshout demo` — Playwright ブラウザ録画＋外部 `ffmpeg` による MP4（`H.264`/`yuv420p`）＆ 2 パスパレット最適化 GIF 生成
+   - `pocketshout ogp` — Playwright `HTML/CSS/SVG -> PNG` による OGP（`1200x630`）・スクエア（`1080x1080`）・リリースカード（`1200x675`）生成（`templates/visual/`。スクショ有無に応じたレイアウト切替、ワードマーク対応 `brand.logo_type` / `--hide-product-name`、多言語・和文改行向け `--lang` / `--one-liner` / `--footer` 対応）
+   - `pocketshout demo` — Playwright ブラウザ録画（既定スクロールまたは宣言的 `--steps <yaml|json>` インタラクティブ操作）＋外部 `ffmpeg` による MP4（`H.264`/`yuv420p`）＆ 2 パスパレット最適化 GIF 生成
    - オプトイン Remotion テンプレート（`templates/remotion-opt-in/`・Remotion License v5.0 注意書き同梱）
 5. **マルチ AI エージェント導入ガイド & 自動テスト**: [`docs/installation.ja.md`](docs/installation.ja.md) · [`docs/installation.md`](docs/installation.md)
 
@@ -50,7 +50,7 @@
 
 - Chromium 不要環境向けの任意レンダラー対応（Satori + resvg-js 等）
 - 追加の SNS ビジュアルテンプレートと多言語コミュニティガイド
-- マルチステップのインタラクティブ Playwright デモシナリオ定義
+- `product.yaml` 内の多言語コピーブロック定義（`schema_version: "0.2"`）
 
 ---
 
@@ -80,15 +80,16 @@ npx playwright install chromium
 # ローカル起動中アプリのスクリーンショットを撮影
 pnpm exec tsx src/cli.ts screenshot --config product.yaml --out marketing/assets/screenshots
 
-# ブランドカラーとスクショから 1200x630 OGP 画像（PNG）を生成
+# ブランドカラーから 1200x630 OGP 画像（PNG）を生成（スクショ任意。--lang / --one-liner / --footer / --hide-product-name 対応）
 pnpm exec tsx src/cli.ts ogp \
   --config product.yaml \
   --template ogp \
   --screenshot marketing/assets/screenshots/home-desktop.png \
   --out marketing/assets/ogp/ogp.png
 
-# ブラウザ操作を録画し、外部 ffmpeg で MP4 とパレット最適化 GIF に変換
+# ブラウザ操作を録画し、外部 ffmpeg で MP4 とパレット最適化 GIF に変換（既定スクロールまたは --steps YAML/JSON）
 pnpm exec tsx src/cli.ts demo --config product.yaml --out marketing/assets/demo --duration 8 --format both
+pnpm exec tsx src/cli.ts demo --config product.yaml --steps demo-steps.yaml --out marketing/assets/demo --format both
 ```
 
 ---

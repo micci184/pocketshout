@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{LANG}}">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=1200, initial-scale=1.0" />
@@ -30,7 +30,7 @@
         background: var(--bg);
         color: var(--text);
         font-family: var(--font-body);
-        padding: 56px 64px;
+        padding: 44px 64px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -50,6 +50,7 @@
         display: flex;
         align-items: center;
         gap: 14px;
+        flex-shrink: 0;
       }
 
       .brand-dot {
@@ -58,6 +59,7 @@
         border-radius: 6px;
         background: var(--brand);
         border: 2px solid var(--primary);
+        flex-shrink: 0;
       }
 
       .brand-logo {
@@ -65,6 +67,12 @@
         width: auto;
         max-width: 140px;
         object-fit: contain;
+        display: block;
+      }
+
+      .brand-logo--wordmark {
+        height: 40px;
+        max-width: 240px;
       }
 
       .product-name {
@@ -82,14 +90,32 @@
         color: var(--bg);
         font-size: 15px;
         font-weight: 700;
+        white-space: nowrap;
       }
 
       .content {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
         display: grid;
         grid-template-columns: 1.1fr 0.9fr;
         gap: 40px;
         align-items: center;
-        margin: 20px 0;
+        margin: 16px 0;
+      }
+
+      .content.no-screenshot {
+        grid-template-columns: 1fr;
+        gap: 0;
+      }
+
+      .main-col {
+        min-height: 0;
+        max-height: 100%;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
       }
 
       .tagline {
@@ -99,29 +125,115 @@
         font-weight: 800;
         letter-spacing: -0.025em;
         color: var(--primary);
-        margin-bottom: 18px;
+        margin-bottom: 14px;
+        word-break: keep-all;
+        word-break: auto-phrase;
+        overflow-wrap: anywhere;
+        line-break: strict;
+        text-wrap: balance;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+      }
+
+      .content.no-screenshot .tagline {
+        font-size: 54px;
+        line-height: 1.12;
+      }
+
+      :lang(ja) .tagline,
+      :lang(zh) .tagline,
+      :lang(ko) .tagline,
+      :lang(ja) .content.no-screenshot .tagline,
+      :lang(zh) .content.no-screenshot .tagline,
+      :lang(ko) .content.no-screenshot .tagline {
+        line-height: 1.28;
+        letter-spacing: -0.01em;
       }
 
       .one-liner {
         font-size: 20px;
         line-height: 1.48;
         color: var(--muted);
+        margin-bottom: 20px;
+        overflow-wrap: anywhere;
+        line-break: strict;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        overflow: hidden;
+      }
+
+      .content.no-screenshot .one-liner {
+        font-size: 22px;
+        max-width: 920px;
         margin-bottom: 24px;
+      }
+
+      :lang(ja) .one-liner,
+      :lang(zh) .one-liner,
+      :lang(ko) .one-liner,
+      :lang(ja) .content.no-screenshot .one-liner,
+      :lang(zh) .content.no-screenshot .one-liner,
+      :lang(ko) .content.no-screenshot .one-liner {
+        line-height: 1.65;
+        word-break: auto-phrase;
       }
 
       .features {
         list-style: none;
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 10px;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .content.no-screenshot .features {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 18px;
       }
 
       .feature-item {
         font-size: 18px;
-        line-height: 1.35;
+        line-height: 1.38;
         color: var(--text);
         padding-left: 24px;
         position: relative;
+        overflow-wrap: anywhere;
+        line-break: strict;
+      }
+
+      .feature-text {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+      }
+
+      .content.no-screenshot .feature-item {
+        font-size: 17px;
+        line-height: 1.45;
+        padding: 20px 22px 20px 44px;
+        border-radius: 16px;
+        border: 1.5px solid color-mix(in srgb, var(--primary) 16%, var(--accent));
+        background: color-mix(in srgb, var(--primary) 3%, var(--surface));
+      }
+
+      .content.no-screenshot .feature-text {
+        -webkit-line-clamp: 4;
+      }
+
+      :lang(ja) .feature-item,
+      :lang(zh) .feature-item,
+      :lang(ko) .feature-item,
+      :lang(ja) .content.no-screenshot .feature-item,
+      :lang(zh) .content.no-screenshot .feature-item,
+      :lang(ko) .content.no-screenshot .feature-item {
+        line-height: 1.6;
+        word-break: auto-phrase;
       }
 
       .feature-item::before {
@@ -136,13 +248,34 @@
         border: 1.5px solid var(--primary);
       }
 
+      .content.no-screenshot .feature-item::before {
+        left: 20px;
+        top: 26px;
+        width: 12px;
+        height: 12px;
+      }
+
+      .right-col {
+        height: 100%;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .content.no-screenshot .right-col {
+        display: none;
+      }
+
       .preview-frame {
         width: 100%;
-        height: 410px;
+        height: 100%;
+        max-height: 410px;
         border-radius: 18px;
         overflow: hidden;
-        border: 2px solid var(--accent);
+        border: 2px solid color-mix(in srgb, var(--primary) 16%, var(--accent));
         background: var(--surface);
+        box-shadow: 0 18px 36px rgba(0, 0, 0, 0.06);
       }
 
       .preview-frame img {
@@ -152,39 +285,16 @@
         object-position: top center;
       }
 
-      .preview-placeholder {
-        width: 100%;
-        height: 410px;
-        border-radius: 18px;
-        border: 2px solid var(--accent);
-        background: var(--surface);
-        padding: 32px;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-      }
-
-      .placeholder-title {
-        font-family: var(--font-display);
-        font-size: 32px;
-        font-weight: 800;
-        color: var(--primary);
-      }
-
-      .placeholder-sub {
-        font-size: 19px;
-        color: var(--muted);
-      }
-
       .footer {
         display: flex;
         align-items: center;
         justify-content: space-between;
         padding-top: 16px;
-        border-top: 2px solid var(--accent);
+        border-top: 2px solid color-mix(in srgb, var(--primary) 14%, var(--accent));
         font-size: 16px;
         font-weight: 600;
         color: var(--muted);
+        flex-shrink: 0;
       }
     </style>
   </head>
@@ -192,18 +302,18 @@
     <div class="left-strip"></div>
     <header class="header">
       {{LOGO_HTML}}
-      <span class="product-name">{{PRODUCT_NAME}}</span>
+      {{PRODUCT_NAME_HTML}}
       <span class="badge">{{BADGE}}</span>
     </header>
-    <main class="content">
-      <section>
+    <main class="content {{LAYOUT_CLASS}}">
+      <section class="main-col">
         <h1 class="tagline">{{TAGLINE}}</h1>
         <p class="one-liner">{{ONE_LINER}}</p>
         <ul class="features">
           {{FEATURES_HTML}}
         </ul>
       </section>
-      <section>
+      <section class="right-col">
         {{SCREENSHOT_HTML}}
       </section>
     </main>

@@ -1,7 +1,7 @@
 import { mkdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ProductConfig } from "../config/schema.js";
+import { collectCopyLengthWarnings, type ProductConfig } from "../config/schema.js";
 import { launchBrowser } from "./browser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -26,6 +26,8 @@ export const VISUAL_TEMPLATES = {
 } as const;
 
 export type VisualTemplateName = keyof typeof VISUAL_TEMPLATES;
+
+export const SAFE_LANG_TAG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const SAFE_FONT_SEGMENT_RE =
@@ -59,6 +61,31 @@ export function sanitizeFontFamily(value: string | undefined, fallback: string):
     }
   }
   return segments.join(", ");
+}
+
+export function resolveVisualLang(
+  langOverride: string | undefined,
+  config: ProductConfig,
+): string {
+  if (langOverride !== undefined) {
+    const trimmed = langOverride.trim();
+    if (!SAFE_LANG_TAG_RE.test(trimmed)) {
+      throw new Error(
+        `Invalid --lang '${langOverride}'. Use a BCP-47 language tag (e.g. en, ja, zh-Hans).`,
+      );
+    }
+    return trimmed;
+  }
+
+  const candidates = [config.languages.primary, config.languages.supported[0]];
+  for (const candidate of candidates) {
+    const trimmed = candidate?.trim();
+    if (trimmed && SAFE_LANG_TAG_RE.test(trimmed)) {
+      return trimmed;
+    }
+  }
+
+  return "en";
 }
 
 export async function resolveConfigRelativeAsset(
@@ -113,7 +140,11 @@ export interface RenderVisualCardOptions {
   configDir?: string;
   templateDir?: string;
   headline?: string;
+  oneLiner?: string;
   badge?: string;
+  footer?: string;
+  lang?: string;
+  hideProductName?: boolean;
   screenshotPath?: string;
   logoPath?: string;
 }
@@ -129,8 +160,10 @@ export function renderTemplateHtml(
   });
 }
 
-export async function generateVisualCard(options: RenderVisualCardOptions): Promise<{
-  outFile: string;
+export async function buildVisualCardHtml(
+  options: Omit<RenderVisualCardOptions, "outFile">,
+): Promise<{
+  html: string;
   width: number;
   height: number;
 }> {
@@ -140,6 +173,7 @@ export async function generateVisualCard(options: RenderVisualCardOptions): Prom
   const templateRaw = await readFile(templatePath, "utf8");
 
   const { product, brand, positioning } = options.config;
+  const lang = resolveVisualLang(options.lang, options.config);
   const brandColor = safeHexColor(brand.colors.brand, "#2563EB");
   const primaryColor = safeHexColor(brand.colors.primary, "#111827");
   const bgColor = safeHexColor(brand.colors.background, "#FFFFFF");
@@ -159,44 +193,63 @@ export async function generateVisualCard(options: RenderVisualCardOptions): Prom
 
   const featuresHtml = positioning.key_features
     .slice(0, 3)
-    .map((feat) => `<li class="feature-item">${escapeHtml(feat)}</li>`)
+    .map((feat) => `<li class="feature-item"><span class="feature-text">${escapeHtml(feat)}</span></li>`)
     .join("\n");
 
+  const hasScreenshot = Boolean(options.screenshotPath?.trim());
   let screenshotHtml = "";
-  if (options.screenshotPath) {
-    const dataUri = await readImageAsDataUri(path.resolve(options.screenshotPath));
+  if (hasScreenshot) {
+    const dataUri = await readImageAsDataUri(path.resolve(options.screenshotPath!.trim()));
     screenshotHtml = `<div class="preview-frame"><img src="${dataUri}" alt="${escapeHtml(product.name)} preview" /></div>`;
-  } else {
-    screenshotHtml = `<div class="preview-placeholder"><div class="placeholder-title">${escapeHtml(product.name)}</div><div class="placeholder-sub">${escapeHtml(product.tagline)}</div></div>`;
   }
 
+  let hasLogoImage = false;
   let logoHtml = "";
+  const logoClass =
+    brand.logo_type === "wordmark" ? "brand-logo brand-logo--wordmark" : "brand-logo";
   if (options.logoPath?.trim()) {
     const logoUri = await readImageAsDataUri(path.resolve(options.logoPath.trim()));
-    logoHtml = `<img class="brand-logo" src="${logoUri}" alt="${escapeHtml(product.name)} logo" />`;
+    logoHtml = `<img class="${logoClass}" src="${logoUri}" alt="${escapeHtml(product.name)} logo" />`;
+    hasLogoImage = true;
   } else if (brand.logo_path?.trim()) {
     const resolvedLogo = await resolveConfigRelativeAsset(
       brand.logo_path,
       options.configDir ?? process.cwd(),
     );
     const logoUri = await readImageAsDataUri(resolvedLogo);
-    logoHtml = `<img class="brand-logo" src="${logoUri}" alt="${escapeHtml(product.name)} logo" />`;
+    logoHtml = `<img class="${logoClass}" src="${logoUri}" alt="${escapeHtml(product.name)} logo" />`;
+    hasLogoImage = true;
   } else {
     logoHtml = `<span class="brand-dot" aria-hidden="true"></span>`;
   }
 
+  const shouldHideProductName =
+    Boolean(options.hideProductName) || (hasLogoImage && brand.logo_type === "wordmark");
+  const productNameHtml = shouldHideProductName
+    ? ""
+    : `<span class="product-name">${escapeHtml(product.name)}</span>`;
+
   const badgeText =
     options.badge?.trim() ||
     (product.license ? `${product.status} · ${product.license}` : product.status);
-  const footerUrl =
-    product.urls.homepage || product.urls.repository || product.urls.demo || "";
+  const defaultFooter = (
+    product.urls.homepage ||
+    product.urls.repository ||
+    product.urls.demo ||
+    ""
+  ).replace(/^https?:\/\//, "");
+  const footerText = options.footer !== undefined ? options.footer.trim() : defaultFooter;
+  const oneLinerText = options.oneLiner?.trim() || product.one_liner;
 
   const html = renderTemplateHtml(templateRaw, {
+    LANG: escapeHtml(lang),
+    LAYOUT_CLASS: hasScreenshot ? "has-screenshot" : "no-screenshot",
     PRODUCT_NAME: escapeHtml(product.name),
+    PRODUCT_NAME_HTML: productNameHtml,
     TAGLINE: escapeHtml(options.headline?.trim() || product.tagline),
-    ONE_LINER: escapeHtml(product.one_liner),
+    ONE_LINER: escapeHtml(oneLinerText),
     BADGE: escapeHtml(badgeText),
-    FOOTER_URL: escapeHtml(footerUrl.replace(/^https?:\/\//, "")),
+    FOOTER_URL: escapeHtml(footerText),
     FEATURES_HTML: featuresHtml,
     SCREENSHOT_HTML: screenshotHtml,
     LOGO_HTML: logoHtml,
@@ -211,13 +264,31 @@ export async function generateVisualCard(options: RenderVisualCardOptions): Prom
     FONT_BODY: bodyFont,
   });
 
+  return {
+    html,
+    width: spec.width,
+    height: spec.height,
+  };
+}
+
+export async function generateVisualCard(options: RenderVisualCardOptions): Promise<{
+  outFile: string;
+  width: number;
+  height: number;
+  warnings: string[];
+}> {
+  const { html, width, height } = await buildVisualCardHtml(options);
+  const effectiveHeadline = options.headline?.trim() || options.config.product.tagline;
+  const effectiveOneLiner = options.oneLiner?.trim() || options.config.product.one_liner;
+  const warnings = collectCopyLengthWarnings(effectiveHeadline, effectiveOneLiner);
+
   const resolvedOutFile = path.resolve(options.outFile);
   await mkdir(path.dirname(resolvedOutFile), { recursive: true });
 
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({
-      viewport: { width: spec.width, height: spec.height },
+      viewport: { width, height },
       deviceScaleFactor: 1,
       offline: true,
     });
@@ -237,7 +308,8 @@ export async function generateVisualCard(options: RenderVisualCardOptions): Prom
 
   return {
     outFile: resolvedOutFile,
-    width: spec.width,
-    height: spec.height,
+    width,
+    height,
+    warnings,
   };
 }

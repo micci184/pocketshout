@@ -40,6 +40,8 @@ Keep it scannable:
 
 ### 2. Record & Convert Using the Default OSS Pipeline (`Playwright + external ffmpeg`)
 
+Default scroll walkthrough (for scrollable pages):
+
 ```bash
 npx pocketshout demo \
   --config product.yaml \
@@ -49,6 +51,36 @@ npx pocketshout demo \
   --format both
 ```
 
+Interactive declarative scenario (recommended for single-screen / interactive apps via `--steps <steps.yaml|steps.json>`):
+
+```yaml
+# marketing/assets/demo/steps.yaml
+default_timeout_ms: 5000
+steps:
+  - action: wait
+    ms: 800
+  - action: fill
+    selector: "#message-input"
+    value: "Hello from pocketshout demo"
+  - action: click
+    selector: "#send-button"
+  - action: capture
+    count: 6
+    interval_ms: 150
+```
+
+```bash
+npx pocketshout demo \
+  --config product.yaml \
+  --steps marketing/assets/demo/steps.yaml \
+  --out marketing/assets/demo \
+  --name interactive-demo \
+  --format both
+```
+
+- Supported declarative actions (strictly Zod-validated, bounded step count and timeouts, same-origin navigation guard, popups auto-closed, no arbitrary JS execution): `wait` (`ms`, optional `capture`), `scroll` (`x`/`y` or `selector`), `click` (`selector`), `fill` (`selector`, `value`), `hover` (`selector`), `press` (`key`, optional `selector`), `capture` (`count`, `interval_ms`).
+- Mode interaction: `--duration` and `--no-scroll` apply only to the default scroll mode. When combined with `--steps`, they are ignored with a warning (control recording length via `wait`/`capture` steps and scrolling via explicit `scroll` steps).
+- Security rule: Never put real credentials, tokens, or PII in `--steps` files (secret patterns and forbidden keys are rejected automatically; use dummy sample data only).
 - Outputs:
   - `marketing/assets/demo/product-demo.mp4` (H.264 `yuv420p`, ready for X / LinkedIn / Bluesky / Product Hunt)
   - `marketing/assets/demo/product-demo.gif` (2-pass palette-optimized GIF for GitHub README)

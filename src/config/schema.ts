@@ -9,6 +9,13 @@ export const PRODUCT_STATUSES = [
   "launched",
 ] as const;
 
+export const LOGO_TYPES = ["icon", "wordmark"] as const;
+
+export const MAX_TAGLINE_LENGTH = 200;
+export const MAX_ONE_LINER_LENGTH = 400;
+export const RECOMMENDED_TAGLINE_LENGTH = 80;
+export const RECOMMENDED_ONE_LINER_LENGTH = 180;
+
 export const SUPPORTED_CHANNELS = [
   "x",
   "linkedin",
@@ -72,8 +79,22 @@ export const productConfigSchema = z
     schema_version: z.literal("0.1"),
     product: z.object({
       name: z.string().trim().min(1, "product.name is required"),
-      tagline: z.string().trim().min(1, "product.tagline is required"),
-      one_liner: z.string().trim().min(1, "product.one_liner is required"),
+      tagline: z
+        .string()
+        .trim()
+        .min(1, "product.tagline is required")
+        .max(
+          MAX_TAGLINE_LENGTH,
+          `product.tagline must be at most ${MAX_TAGLINE_LENGTH} characters`,
+        ),
+      one_liner: z
+        .string()
+        .trim()
+        .min(1, "product.one_liner is required")
+        .max(
+          MAX_ONE_LINER_LENGTH,
+          `product.one_liner must be at most ${MAX_ONE_LINER_LENGTH} characters`,
+        ),
       description: z.string().trim().optional().default(""),
       status: z.enum(PRODUCT_STATUSES),
       category: z.string().trim().optional().default(""),
@@ -142,6 +163,7 @@ export const productConfigSchema = z
         .optional()
         .default({ display: "system-ui", body: "system-ui" }),
       logo_path: z.string().trim().optional().default(""),
+      logo_type: z.enum(LOGO_TYPES).optional().default("icon"),
     }),
     languages: z.object({
       primary: z.string().trim().min(2).max(16),
@@ -269,6 +291,22 @@ export interface ProductConfigValidationResult {
   ok: boolean;
   config?: ProductConfig;
   errors: string[];
+  warnings: string[];
+}
+
+export function collectCopyLengthWarnings(tagline: string, oneLiner: string): string[] {
+  const warnings: string[] = [];
+  if (tagline.length > RECOMMENDED_TAGLINE_LENGTH) {
+    warnings.push(
+      `product.tagline is ${tagline.length} characters (recommended <= ${RECOMMENDED_TAGLINE_LENGTH} to avoid visual card truncation).`,
+    );
+  }
+  if (oneLiner.length > RECOMMENDED_ONE_LINER_LENGTH) {
+    warnings.push(
+      `product.one_liner is ${oneLiner.length} characters (recommended <= ${RECOMMENDED_ONE_LINER_LENGTH} to avoid visual card truncation).`,
+    );
+  }
+  return warnings;
 }
 
 export function validateProductYamlString(rawYaml: string): ProductConfigValidationResult {
@@ -283,6 +321,7 @@ export function validateProductYamlString(rawYaml: string): ProductConfigValidat
     return {
       ok: false,
       errors: [`YAML syntax error: ${err instanceof Error ? err.message : String(err)}`],
+      warnings: [],
     };
   }
 
@@ -290,6 +329,7 @@ export function validateProductYamlString(rawYaml: string): ProductConfigValidat
     return {
       ok: false,
       errors: [...errors, "Root of product.yaml must be a YAML mapping/object"],
+      warnings: [],
     };
   }
 
@@ -304,10 +344,15 @@ export function validateProductYamlString(rawYaml: string): ProductConfigValidat
   }
 
   if (errors.length > 0 || !schemaResult.success) {
-    return { ok: false, errors };
+    return { ok: false, errors, warnings: [] };
   }
 
-  return { ok: true, config: schemaResult.data, errors: [] };
+  const warnings = collectCopyLengthWarnings(
+    schemaResult.data.product.tagline,
+    schemaResult.data.product.one_liner,
+  );
+
+  return { ok: true, config: schemaResult.data, errors: [], warnings };
 }
 
 export async function loadProductConfig(filePath: string): Promise<ProductConfigValidationResult> {

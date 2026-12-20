@@ -44,6 +44,47 @@ describe("product.yaml schema & secret hygiene", () => {
     expect(res.config?.product.name).toBe("chatpop");
     expect(res.config?.product.status).toBe("in-development");
     expect(res.config?.brand.colors.brand).toBe("#DDFC55");
+    expect(res.config?.brand.logo_type).toBe("icon");
+  });
+
+  it("validates brand.logo_type values and defaults to 'icon'", () => {
+    const defaultRes = validateProductYamlString(MINIMAL_VALID_YAML);
+    expect(defaultRes.ok).toBe(true);
+    expect(defaultRes.config?.brand.logo_type).toBe("icon");
+
+    const wordmarkYaml = MINIMAL_VALID_YAML.replace("brand: {}", 'brand:\n  logo_type: "wordmark"');
+    const wordmarkRes = validateProductYamlString(wordmarkYaml);
+    expect(wordmarkRes.ok).toBe(true);
+    expect(wordmarkRes.config?.brand.logo_type).toBe("wordmark");
+
+    const invalidYaml = MINIMAL_VALID_YAML.replace("brand: {}", 'brand:\n  logo_type: "banner"');
+    const invalidRes = validateProductYamlString(invalidYaml);
+    expect(invalidRes.ok).toBe(false);
+    expect(invalidRes.errors.some((e) => e.includes("brand.logo_type"))).toBe(true);
+  });
+
+  it("warns on overly long tagline/one_liner and rejects inputs exceeding hard schema limits", () => {
+    const longWarnTagline = "A".repeat(90);
+    const longWarnOneLiner = "B".repeat(200);
+    const warnYaml = MINIMAL_VALID_YAML.replace(
+      'tagline: "Demo tagline"',
+      `tagline: "${longWarnTagline}"`,
+    ).replace('one_liner: "A factual one-liner"', `one_liner: "${longWarnOneLiner}"`);
+    const warnRes = validateProductYamlString(warnYaml);
+    expect(warnRes.ok).toBe(true);
+    expect(warnRes.warnings.some((w) => w.includes("product.tagline"))).toBe(true);
+    expect(warnRes.warnings.some((w) => w.includes("product.one_liner"))).toBe(true);
+
+    const tooLongTagline = "A".repeat(201);
+    const tooLongOneLiner = "B".repeat(401);
+    const failYaml = MINIMAL_VALID_YAML.replace(
+      'tagline: "Demo tagline"',
+      `tagline: "${tooLongTagline}"`,
+    ).replace('one_liner: "A factual one-liner"', `one_liner: "${tooLongOneLiner}"`);
+    const failRes = validateProductYamlString(failYaml);
+    expect(failRes.ok).toBe(false);
+    expect(failRes.errors.some((e) => e.includes("product.tagline"))).toBe(true);
+    expect(failRes.errors.some((e) => e.includes("product.one_liner"))).toBe(true);
   });
 
   it("rejects missing required fields", () => {

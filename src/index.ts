@@ -1,9 +1,15 @@
 export {
   FORBIDDEN_SECRET_KEYS,
+  LOGO_TYPES,
+  MAX_ONE_LINER_LENGTH,
+  MAX_TAGLINE_LENGTH,
   PRODUCT_STATUSES,
+  RECOMMENDED_ONE_LINER_LENGTH,
+  RECOMMENDED_TAGLINE_LENGTH,
   SAFE_RELATIVE_PATH_RE,
   SECRET_VALUE_PATTERNS,
   SUPPORTED_CHANNELS,
+  collectCopyLengthWarnings,
   detectForbiddenKeys,
   detectSecretsInText,
   isForbiddenSecretKey,
@@ -47,11 +53,14 @@ export {
 } from "./visual/screenshot.js";
 
 export {
+  SAFE_LANG_TAG_RE,
   VISUAL_TEMPLATES,
+  buildVisualCardHtml,
   escapeHtml,
   generateVisualCard,
   renderTemplateHtml,
   resolveConfigRelativeAsset,
+  resolveVisualLang,
   safeHexColor,
   sanitizeFontFamily,
   type RenderVisualCardOptions,
@@ -78,8 +87,25 @@ export {
 } from "./video/ffmpeg.js";
 
 export {
+  DEFAULT_STEP_TIMEOUT_MS,
+  MAX_CAPTURE_FRAMES_PER_STEP,
+  MAX_CAPTURE_INTERVAL_MS,
+  MAX_DEMO_STEPS,
+  MAX_FILL_VALUE_LENGTH,
+  MAX_SCROLL_COORD,
+  MAX_SELECTOR_LENGTH,
+  MAX_STEP_TIMEOUT_MS,
+  MAX_STEP_WAIT_MS,
+  MAX_TOTAL_DEMO_FRAMES,
+  demoStepSchema,
+  demoStepsFileSchema,
+  loadDemoSteps,
   recordProductDemo,
+  validateDemoStepsString,
   type DemoOutputFormat,
+  type DemoStep,
+  type DemoStepsConfig,
+  type DemoStepsValidationResult,
   type RecordDemoOptions,
   type RecordDemoResult,
 } from "./video/demo.js";

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{LANG}}">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=1200, initial-scale=1.0" />
@@ -44,11 +44,17 @@
         z-index: 1;
         width: 100%;
         height: 100%;
-        padding: 56px 64px;
+        padding: 52px 64px;
         display: grid;
         grid-template-columns: 1.15fr 0.85fr;
         gap: 44px;
         align-items: center;
+      }
+
+      .canvas.no-screenshot {
+        grid-template-columns: 1fr;
+        padding: 52px 76px;
+        gap: 0;
       }
 
       .left {
@@ -56,12 +62,15 @@
         flex-direction: column;
         justify-content: space-between;
         height: 100%;
+        min-height: 0;
+        overflow: hidden;
       }
 
       .header {
         display: flex;
         align-items: center;
         gap: 14px;
+        flex-shrink: 0;
       }
 
       .brand-dot {
@@ -79,6 +88,12 @@
         width: auto;
         max-width: 140px;
         object-fit: contain;
+        display: block;
+      }
+
+      .brand-logo--wordmark {
+        height: 40px;
+        max-width: 240px;
       }
 
       .product-name {
@@ -91,9 +106,10 @@
 
       .badge {
         margin-left: auto;
-        padding: 6px 14px;
+        padding: 7px 16px;
         border-radius: 999px;
         background: var(--accent);
+        border: 1.5px solid color-mix(in srgb, var(--primary) 16%, transparent);
         color: var(--primary);
         font-size: 14px;
         font-weight: 600;
@@ -101,8 +117,15 @@
       }
 
       .hero {
-        margin-top: 24px;
+        margin-top: 20px;
         margin-bottom: auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .canvas.no-screenshot .hero {
+        margin: auto 0;
+        max-width: 960px;
       }
 
       .tagline {
@@ -112,14 +135,67 @@
         font-weight: 800;
         letter-spacing: -0.03em;
         color: var(--primary);
-        margin-bottom: 20px;
+        margin-bottom: 18px;
+        word-break: keep-all;
+        word-break: auto-phrase;
+        overflow-wrap: anywhere;
+        line-break: strict;
+        text-wrap: balance;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        overflow: hidden;
+      }
+
+      .canvas.no-screenshot .tagline {
+        font-size: 64px;
+        line-height: 1.1;
+        margin-bottom: 22px;
+      }
+
+      :lang(ja) .tagline,
+      :lang(zh) .tagline,
+      :lang(ko) .tagline,
+      :lang(ja) .canvas.no-screenshot .tagline,
+      :lang(zh) .canvas.no-screenshot .tagline,
+      :lang(ko) .canvas.no-screenshot .tagline {
+        line-height: 1.28;
+        letter-spacing: -0.01em;
+      }
+
+      :lang(ja) .canvas.no-screenshot .tagline,
+      :lang(zh) .canvas.no-screenshot .tagline,
+      :lang(ko) .canvas.no-screenshot .tagline {
+        font-size: 56px;
       }
 
       .one-liner {
         font-size: 21px;
-        line-height: 1.48;
+        line-height: 1.5;
         color: var(--muted);
         max-width: 580px;
+        overflow-wrap: anywhere;
+        line-break: strict;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        overflow: hidden;
+      }
+
+      .canvas.no-screenshot .one-liner {
+        font-size: 25px;
+        line-height: 1.52;
+        max-width: 880px;
+      }
+
+      :lang(ja) .one-liner,
+      :lang(zh) .one-liner,
+      :lang(ko) .one-liner,
+      :lang(ja) .canvas.no-screenshot .one-liner,
+      :lang(zh) .canvas.no-screenshot .one-liner,
+      :lang(ko) .canvas.no-screenshot .one-liner {
+        line-height: 1.65;
+        word-break: auto-phrase;
       }
 
       .footer {
@@ -127,17 +203,20 @@
         align-items: center;
         gap: 12px;
         padding-top: 18px;
-        border-top: 2px solid var(--accent);
+        border-top: 2px solid color-mix(in srgb, var(--primary) 14%, var(--accent));
         font-size: 16px;
         font-weight: 600;
         color: var(--muted);
+        flex-shrink: 0;
       }
 
       .accent-pill {
         width: 36px;
-        height: 8px;
+        height: 10px;
         border-radius: 999px;
         background: var(--brand);
+        border: 1.5px solid var(--primary);
+        flex-shrink: 0;
       }
 
       .right {
@@ -147,12 +226,16 @@
         justify-content: center;
       }
 
+      .canvas.no-screenshot .right {
+        display: none;
+      }
+
       .preview-frame {
         width: 100%;
         height: 440px;
         border-radius: 20px;
         overflow: hidden;
-        border: 2px solid var(--accent);
+        border: 2px solid color-mix(in srgb, var(--primary) 16%, var(--accent));
         background: var(--surface);
         box-shadow: 0 20px 44px rgba(0, 0, 0, 0.08);
       }
@@ -163,57 +246,19 @@
         object-fit: cover;
         object-position: top center;
       }
-
-      .preview-placeholder {
-        width: 100%;
-        height: 440px;
-        border-radius: 20px;
-        background: var(--surface);
-        border: 2px solid var(--accent);
-        padding: 36px;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        position: relative;
-        overflow: hidden;
-      }
-
-      .preview-placeholder::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 12px;
-        background: var(--brand);
-      }
-
-      .placeholder-title {
-        font-family: var(--font-display);
-        font-size: 36px;
-        font-weight: 800;
-        color: var(--primary);
-        margin-top: 20px;
-      }
-
-      .placeholder-sub {
-        font-size: 20px;
-        line-height: 1.45;
-        color: var(--muted);
-      }
     </style>
   </head>
   <body>
     <svg class="bg-decor" width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg">
       <rect x="0" y="0" width="1200" height="10" fill="{{COLOR_BRAND}}" />
-      <circle cx="1140" cy="80" r="180" fill="{{COLOR_BRAND}}" fill-opacity="0.14" />
+      <circle cx="1140" cy="80" r="180" fill="{{COLOR_BRAND}}" fill-opacity="0.18" />
       <circle cx="80" cy="590" r="140" fill="{{COLOR_ACCENT}}" fill-opacity="0.45" />
     </svg>
-    <main class="canvas">
+    <main class="canvas {{LAYOUT_CLASS}}">
       <section class="left">
         <header class="header">
           {{LOGO_HTML}}
-          <span class="product-name">{{PRODUCT_NAME}}</span>
+          {{PRODUCT_NAME_HTML}}
           <span class="badge">{{BADGE}}</span>
         </header>
         <div class="hero">

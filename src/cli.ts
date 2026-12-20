@@ -56,7 +56,11 @@ Usage:
       --template <name>    ogp | social-square | release-card (default: ogp)
       --out <file>         Output PNG path (default: marketing/assets/ogp/<template>.png)
       --headline <text>    Optional headline override
+      --one-liner <text>   Optional one-liner override
       --badge <text>       Optional badge override
+      --footer <text>      Optional footer override
+      --lang <tag>         Optional BCP-47 language tag override (e.g. en, ja, zh-Hans)
+      --hide-product-name  Hide adjacent text product name next to logo
       --screenshot <file>  Optional local PNG screenshot to embed
       --logo <file>        Optional local logo PNG/SVG to embed
 
@@ -66,8 +70,10 @@ Usage:
       --url <url>          Target http(s) URL (overrides config)
       --out <dir>          Output directory (default: marketing/assets/demo)
       --name <basename>    Output base filename (default: demo)
-      --duration <sec>     Recording duration in seconds (default: 5)
+      --duration <sec>     Recording duration in seconds (default: 5; scroll mode)
       --format <fmt>       both | mp4 | gif (default: both)
+      --steps <file>       Optional YAML/JSON declarative interaction steps file
+      --no-scroll          Disable default vertical scroll animation
 `);
 }
 
@@ -100,6 +106,9 @@ async function runValidate(args: string[]): Promise<number> {
     const result = await loadProductConfig(filePath);
     if (result.ok) {
       console.log(`OK: ${filePath} (${result.config?.product.name})`);
+      for (const warn of result.warnings) {
+        console.warn(`WARN: ${warn}`);
+      }
     } else {
       allOk = false;
       console.error(`FAIL: ${filePath}`);
@@ -226,7 +235,11 @@ async function runOgp(args: string[]): Promise<number> {
       template: { type: "string", default: "ogp" },
       out: { type: "string" },
       headline: { type: "string" },
+      "one-liner": { type: "string" },
       badge: { type: "string" },
+      footer: { type: "string" },
+      lang: { type: "string" },
+      "hide-product-name": { type: "boolean", default: false },
       screenshot: { type: "string" },
       logo: { type: "string" },
     },
@@ -256,12 +269,19 @@ async function runOgp(args: string[]): Promise<number> {
     template,
     outFile,
     headline: values.headline,
+    oneLiner: values["one-liner"],
     badge: values.badge,
+    footer: values.footer,
+    lang: values.lang,
+    hideProductName: values["hide-product-name"],
     screenshotPath: values.screenshot,
     logoPath: values.logo,
   });
 
   console.log(`Generated ${rendered.width}x${rendered.height} PNG: ${rendered.outFile}`);
+  for (const warn of rendered.warnings) {
+    console.warn(`WARN: ${warn}`);
+  }
   return 0;
 }
 
@@ -273,8 +293,9 @@ async function runDemo(args: string[]): Promise<number> {
       url: { type: "string" },
       out: { type: "string", default: "marketing/assets/demo" },
       name: { type: "string", default: "demo" },
-      duration: { type: "string", default: "5" },
+      duration: { type: "string" },
       format: { type: "string", default: "both" },
+      steps: { type: "string" },
       "no-scroll": { type: "boolean", default: false },
     },
   });
@@ -294,9 +315,14 @@ async function runDemo(args: string[]): Promise<number> {
     throw new Error(`Invalid --format '${format}'. Use both, mp4, or gif.`);
   }
 
-  const durationSec = Number(values.duration ?? "5");
-  if (!Number.isFinite(durationSec) || durationSec < 2 || durationSec > 60) {
-    throw new Error("--duration must be a number between 2 and 60 seconds.");
+  let durationSec: number | undefined;
+  if (values.duration !== undefined) {
+    durationSec = Number(values.duration);
+    if (!Number.isFinite(durationSec) || durationSec < 2 || durationSec > 60) {
+      throw new Error("--duration must be a number between 2 and 60 seconds.");
+    }
+  } else if (!values.steps) {
+    durationSec = 5;
   }
 
   const result = await recordProductDemo({
@@ -306,7 +332,8 @@ async function runDemo(args: string[]): Promise<number> {
     baseName: values.name ?? "demo",
     durationSec,
     format,
-    scrollDemo: !values["no-scroll"],
+    scrollDemo: values["no-scroll"] ? false : undefined,
+    stepsPath: values.steps,
   });
 
   console.log(`Captured ${result.frameCount} demo frames.`);
