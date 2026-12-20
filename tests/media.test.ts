@@ -578,6 +578,30 @@ steps:
     expect(promo.html).toContain("--border: #77776F;");
     expect(promo.html).toContain("data:font/woff2;base64,");
 
+    // Distinct @font-face family names when both display & body embed files for the same family
+    const bodyFontFile = path.join(tmp, "body.woff2");
+    await writeFile(bodyFontFile, Buffer.from("wOF2bodyfontbytes"));
+    const sameFamilyConfig = {
+      ...configWithTokens,
+      brand: {
+        ...configWithTokens.brand,
+        fonts: {
+          display: '"Inter", sans-serif',
+          body: '"Inter", sans-serif',
+          display_file: "brand.woff2",
+          body_file: "body.woff2",
+        },
+      },
+    };
+    const sameFamilyCard = await buildVisualCardHtml({
+      config: sameFamilyConfig,
+      configDir: tmp,
+      template: "ogp",
+    });
+    expect(sameFamilyCard.html).toContain('@font-face { font-family: "Inter";');
+    expect(sameFamilyCard.html).toContain('@font-face { font-family: "PocketshoutBody";');
+    expect(sameFamilyCard.html).toContain('--font-body: "PocketshoutBody", "Inter", sans-serif;');
+
     const escapingConfig = {
       ...configWithTokens,
       brand: {

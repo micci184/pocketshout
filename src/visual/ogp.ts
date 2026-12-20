@@ -210,6 +210,7 @@ export async function resolveBrandFonts(options: {
 
   const fontFaceRules: string[] = [];
   const expectedLocalFonts: ExpectedLocalFont[] = [];
+  const usedEmbeddedFamilies = new Set<string>();
 
   const slots: Array<{
     role: "display" | "body";
@@ -247,11 +248,15 @@ export async function resolveBrandFonts(options: {
 
     if (resolvedFontPath) {
       const { dataUri, format } = await readFontAsDataUri(resolvedFontPath);
-      const familyName = primaryCustom ?? slot.fallbackName;
+      const preferredName = primaryCustom ?? slot.fallbackName;
+      const familyName = usedEmbeddedFamilies.has(preferredName.toLowerCase())
+        ? slot.fallbackName
+        : preferredName;
+      usedEmbeddedFamilies.add(familyName.toLowerCase());
       fontFaceRules.push(
         `@font-face { font-family: "${familyName}"; src: url("${dataUri}") format("${format}"); font-weight: 100 900; font-style: normal; font-display: block; }`,
       );
-      if (!primaryCustom) {
+      if (familyName !== primaryCustom) {
         const updatedStack = `"${familyName}", ${currentStack}`;
         if (slot.role === "display") displayFont = updatedStack;
         else bodyFont = updatedStack;

@@ -1,4 +1,4 @@
-import { access, readFile, realpath } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
@@ -366,6 +366,15 @@ export function collectColorContrastWarnings(
   return warnings;
 }
 
+function matchesAvoidWord(text: string, word: string): boolean {
+  const needle = word.trim();
+  if (!needle) return false;
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const prefix = /^[A-Za-z0-9]/.test(needle) ? "(?<![A-Za-z0-9_])" : "";
+  const suffix = /[A-Za-z0-9]$/.test(needle) ? "(?![A-Za-z0-9_])" : "";
+  return new RegExp(`${prefix}${escaped}${suffix}`, "i").test(text);
+}
+
 export function collectAvoidWordWarnings(config: ProductConfig): string[] {
   const warnings: string[] = [];
   const avoidWords = config.brand.avoid_words;
@@ -378,10 +387,9 @@ export function collectAvoidWordWarnings(config: ProductConfig): string[] {
   ];
 
   for (const word of avoidWords) {
-    const needle = word.trim().toLowerCase();
-    if (!needle) continue;
+    if (!word.trim()) continue;
     for (const field of fields) {
-      if (field.value.toLowerCase().includes(needle)) {
+      if (matchesAvoidWord(field.value, word)) {
         warnings.push(
           `${field.name} contains avoid_word '${word}' listed in brand.avoid_words.`,
         );
@@ -406,10 +414,14 @@ async function checkConfigRelativeAssetWarning(
   if (!candidate.startsWith(resolvedBase + path.sep)) {
     return `${fieldName} ('${trimmed}') escapes the product.yaml directory.`;
   }
+  let info;
   try {
-    await access(candidate);
+    info = await stat(candidate);
   } catch {
     return `${fieldName} ('${trimmed}') does not exist relative to '${resolvedBase}'.`;
+  }
+  if (!info.isFile()) {
+    return `${fieldName} ('${trimmed}') must point to a file, not a directory.`;
   }
   const realBase = await realpath(resolvedBase).catch(() => resolvedBase);
   const realCandidate = await realpath(candidate).catch(() => candidate);

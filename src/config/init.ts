@@ -1,4 +1,5 @@
-import { access, copyFile, mkdir, stat } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { copyFile, lstat, mkdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,30 +27,55 @@ export async function initProductConfig(
 
   const resolvedOut = path.resolve(rawOut);
   let exists = false;
+  let isSymlink = false;
   try {
-    await access(resolvedOut);
+    const info = await lstat(resolvedOut);
     exists = true;
-  } catch {
-    exists = false;
-  }
-
-  if (exists) {
-    const info = await stat(resolvedOut);
+    isSymlink = info.isSymbolicLink();
     if (info.isDirectory()) {
       throw new Error(
         `Output path '${resolvedOut}' is a directory. Specify a file path (e.g. '${path.join(rawOut, "product.yaml")}').`,
       );
     }
-    if (!options.force) {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      throw err;
+    }
+  }
+
+  if (exists && !options.force) {
+    if (isSymlink) {
       throw new Error(
-        `Config file already exists at '${resolvedOut}'. Pass --force to overwrite it.`,
+        `Refusing to overwrite symlink at '${resolvedOut}'. Pass --force to replace it.`,
       );
     }
+    throw new Error(
+      `Config file already exists at '${resolvedOut}'. Pass --force to overwrite it.`,
+    );
   }
 
   const templatePath = path.resolve(options.templatePath ?? DEFAULT_PRODUCT_TEMPLATE);
   await mkdir(path.dirname(resolvedOut), { recursive: true });
-  await copyFile(templatePath, resolvedOut);
+
+  if (exists && isSymlink && options.force) {
+    await unlink(resolvedOut);
+  }
+
+  try {
+    await copyFile(
+      templatePath,
+      resolvedOut,
+      options.force ? 0 : fsConstants.COPYFILE_EXCL,
+    );
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "EEXIST") {
+      throw new Error(
+        `Config file already exists at '${resolvedOut}'. Pass --force to overwrite it.`,
+        { cause: err },
+      );
+    }
+    throw err;
+  }
 
   return {
     outFile: resolvedOut,

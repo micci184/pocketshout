@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -228,11 +228,11 @@ channels:
 
     const lowContrastYaml = MINIMAL_VALID_YAML.replace(
       'tagline: "Demo tagline"',
-      'tagline: "A revolutionary demo"',
+      'tagline: "A revolutionary email fair demo"',
     ).replace(
       "brand: {}",
       `brand:
-  avoid_words: ["revolutionary"]
+  avoid_words: ["revolutionary", "ai", "完全匿名"]
   colors:
     brand: "#DDFC55"
     on_brand: "#FAFAF2"
@@ -247,6 +247,14 @@ channels:
     expect(lowRes.warnings.some((w) => w.includes("brand.colors.brand"))).toBe(true);
     expect(lowRes.warnings.some((w) => w.includes("brand.colors.on_brand"))).toBe(true);
     expect(lowRes.warnings.some((w) => w.includes("avoid_word 'revolutionary'"))).toBe(true);
+    expect(lowRes.warnings.some((w) => w.includes("avoid_word 'ai'"))).toBe(false);
+
+    const cjkAvoidYaml = MINIMAL_VALID_YAML.replace(
+      'tagline: "Demo tagline"',
+      'tagline: "完全匿名AIツール"',
+    ).replace("brand: {}", 'brand:\n  avoid_words: ["完全匿名"]');
+    const cjkAvoidRes = validateProductYamlString(cjkAvoidYaml);
+    expect(cjkAvoidRes.warnings.some((w) => w.includes("avoid_word '完全匿名'"))).toBe(true);
 
     const goodYaml = MINIMAL_VALID_YAML.replace(
       "brand: {}",
@@ -261,9 +269,10 @@ channels:
   fonts:
     display: '"Nunito", sans-serif'
     display_file: "assets/missing.woff2"
-  logo_path: "assets/missing-logo.svg"`,
+  logo_path: "assets"`,
     );
     const tmp = await makeTempDir();
+    await mkdir(path.join(tmp, "assets"), { recursive: true });
     const cfgPath = path.join(tmp, "product.yaml");
     await writeFile(cfgPath, goodYaml, "utf8");
     const loaded = await loadProductConfig(cfgPath);
@@ -271,11 +280,13 @@ channels:
     expect(loaded.config?.brand.colors.border).toBe("#77776F");
     expect(loaded.config?.brand.colors.on_brand).toBe("#20251D");
     expect(loaded.warnings.some((w) => w.includes("brand.colors"))).toBe(false);
-    expect(loaded.warnings.some((w) => w.includes("brand.logo_path"))).toBe(true);
+    expect(
+      loaded.warnings.some((w) => w.includes("brand.logo_path") && w.includes("not a directory")),
+    ).toBe(true);
     expect(loaded.warnings.some((w) => w.includes("brand.fonts.display_file"))).toBe(true);
   });
 
-  it("scaffolds a valid product.yaml via initProductConfig with overwrite protection", async () => {
+  it("scaffolds a valid product.yaml via initProductConfig with overwrite & dangling symlink protection", async () => {
     const tmp = await makeTempDir();
     const targetFile = path.join(tmp, "sub", "product.yaml");
 
@@ -297,5 +308,17 @@ channels:
     expect(content).toContain('schema_version: "0.1"');
 
     await expect(initProductConfig({ outFile: tmp })).rejects.toThrow(/is a directory/i);
+
+    // Dangling symlink must be rejected without --force and replaced (not followed) with --force
+    const danglingTarget = path.join(tmp, "should-not-be-created.yaml");
+    const danglingLink = path.join(tmp, "dangling.yaml");
+    await symlink(danglingTarget, danglingLink);
+
+    await expect(initProductConfig({ outFile: danglingLink })).rejects.toThrow(
+      /symlink.*--force/i,
+    );
+    const replaced = await initProductConfig({ outFile: danglingLink, force: true });
+    expect(replaced.overwritten).toBe(true);
+    await expect(access(danglingTarget)).rejects.toThrow();
   });
 });

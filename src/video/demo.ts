@@ -566,6 +566,10 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
             await captureFrame();
           }
         } else {
+          if (waitUntil !== "networkidle") {
+            await page.waitForTimeout(250);
+            await assertSameOrigin();
+          }
           const totalFrames = Math.max(8, Math.min(MAX_TOTAL_DEMO_FRAMES, Math.round(durationSec * fps)));
           const maxScrollY = await page.evaluate(() =>
             Math.max(0, Math.min(640, document.documentElement.scrollHeight - window.innerHeight)),
