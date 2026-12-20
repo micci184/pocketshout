@@ -86,6 +86,17 @@ describe("cross-agent skill installer", () => {
     expect(checked.ok).toBe(true);
     expect(checked.actions.every((a) => a.mode === "check-ok")).toBe(true);
 
+    // Re-running install on already-linked skills reports [unchanged]
+    const reinstalled = await installSkills({
+      sourceDir: SKILLS_DIR,
+      agents: ["cursor", "codex", "claude"],
+      scope: "project",
+      targetRoot: target,
+    });
+    expect(reinstalled.ok).toBe(true);
+    expect(reinstalled.actions).toHaveLength(14);
+    expect(reinstalled.actions.every((a) => a.mode === "unchanged")).toBe(true);
+
     const uninstalled = await installSkills({
       sourceDir: SKILLS_DIR,
       agents: ["cursor", "codex", "claude"],
@@ -95,6 +106,12 @@ describe("cross-agent skill installer", () => {
     });
     expect(uninstalled.ok).toBe(true);
     expect(uninstalled.actions.every((a) => a.mode === "uninstall")).toBe(true);
+
+    // Empty managed directories are cleaned up after uninstall
+    await expect(lstat(path.join(target, ".agents/skills"))).rejects.toThrow();
+    await expect(lstat(path.join(target, ".agents"))).rejects.toThrow();
+    await expect(lstat(path.join(target, ".claude/skills"))).rejects.toThrow();
+    await expect(lstat(path.join(target, ".claude"))).rejects.toThrow();
 
     const checkedAfter = await installSkills({
       sourceDir: SKILLS_DIR,
@@ -137,6 +154,17 @@ describe("cross-agent skill installer", () => {
     });
     expect(cleanCheck.ok).toBe(true);
 
+    // Re-running --copy when all files match reports [unchanged]
+    const unchangedCopy = await installSkills({
+      sourceDir: SKILLS_DIR,
+      agents: ["claude"],
+      scope: "project",
+      targetRoot: target,
+      copy: true,
+    });
+    expect(unchangedCopy.ok).toBe(true);
+    expect(unchangedCopy.actions.every((a) => a.mode === "unchanged")).toBe(true);
+
     // Mutate a nested reference file inside copied skill -> --check must detect drift!
     await writeFile(
       path.join(copiedSkillDir, "references", "platforms.md"),
@@ -156,7 +184,24 @@ describe("cross-agent skill installer", () => {
     expect(socialAction?.mode).toBe("check-mismatch");
     expect(socialAction?.detail).toContain("modified references/platforms.md");
 
-    // Uninstall removes pocketshout-owned copied skills cleanly
+    // Re-running --copy refreshes only the drifted skill and keeps the others [unchanged]
+    const refreshedCopy = await installSkills({
+      sourceDir: SKILLS_DIR,
+      agents: ["claude"],
+      scope: "project",
+      targetRoot: target,
+      copy: true,
+    });
+    expect(refreshedCopy.ok).toBe(true);
+    expect(refreshedCopy.actions.find((a) => a.skill === "social-content")?.mode).toBe("copy");
+    expect(
+      refreshedCopy.actions
+        .filter((a) => a.skill !== "social-content")
+        .every((a) => a.mode === "unchanged"),
+    ).toBe(true);
+
+    // Uninstall removes pocketshout-owned copied skills cleanly and preserves non-empty parent config
+    await writeFile(path.join(target, ".claude", "settings.json"), "{}\n", "utf8");
     const uninstalled = await installSkills({
       sourceDir: SKILLS_DIR,
       agents: ["claude"],
@@ -166,6 +211,8 @@ describe("cross-agent skill installer", () => {
     });
     expect(uninstalled.ok).toBe(true);
     await expect(lstat(copiedSkillDir)).rejects.toThrow();
+    await expect(lstat(path.join(target, ".claude/skills"))).rejects.toThrow();
+    expect((await lstat(path.join(target, ".claude/settings.json"))).isFile()).toBe(true);
   });
 
   it("preserves non-pocketshout user directories and foreign symlinks on install and --uninstall", async () => {
