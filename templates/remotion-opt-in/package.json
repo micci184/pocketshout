@@ -1,0 +1,22 @@
+{
+  "name": "pocketshout-remotion-opt-in",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Opt-in Remotion product demo template for pocketshout (separate from MIT core; subject to Remotion License v5.0).",
+  "license": "MIT",
+  "scripts": {
+    "start": "remotion studio",
+    "build": "remotion bundle",
+    "render": "remotion render ProductDemo out/demo.mp4"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.8.0"
+  }
+}

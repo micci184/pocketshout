@@ -1,0 +1,43 @@
+{
+  "name": "pocketshout",
+  "version": "0.1.0",
+  "description": "An open-source, AI-powered marketing toolkit for indie makers and developers.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "bin": {
+    "pocketshout": "./dist/cli.js"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "templates",
+    "README.md",
+    "README.ja.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "validate:configs": "tsx src/cli.ts validate templates/product.example.yaml examples/chatpop/product.yaml",
+    "validate:skills": "tsx src/cli.ts validate-skills skills",
+    "install:skills": "tsx src/cli.ts install"
+  },
+  "dependencies": {
+    "playwright": "^1.58.0",
+    "yaml": "^2.7.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}
