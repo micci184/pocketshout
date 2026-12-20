@@ -41,8 +41,8 @@ An open-source, AI-powered marketing toolkit for indie makers and developers.
 3. **Cross-agent skill installer & validator** (`pocketshout install` with `--dry-run`, symlinks + Windows copy fallback, `--check`, `--uninstall`; `pocketshout validate-skills`)
 4. **Local media CLI & templates**:
    - `pocketshout screenshot` — Playwright UI screenshots (desktop / mobile / wide / custom config specs)
-   - `pocketshout ogp` — Playwright `HTML/CSS/SVG -> PNG` OGP (`1200x630`), social square (`1080x1080`), and release card (`1200x675`) generator (`templates/visual/`)
-   - `pocketshout demo` — Playwright browser recording + external `ffmpeg` MP4 (`H.264`/`yuv420p`) & 2-pass palette-optimized GIF conversion
+   - `pocketshout ogp` — Playwright `HTML/CSS/SVG -> PNG` OGP (`1200x630`), social square (`1080x1080`), and release card (`1200x675`) generator (`templates/visual/`) with screenshot/no-screenshot layouts, wordmark logo handling (`brand.logo_type` / `--hide-product-name`), and multilingual/CJK overrides (`--lang`, `--one-liner`, `--footer`)
+   - `pocketshout demo` — Playwright browser recording (default smooth scroll or declarative `--steps <yaml|json>` interactive flows) + external `ffmpeg` MP4 (`H.264`/`yuv420p`) & 2-pass palette-optimized GIF conversion
    - Opt-in Remotion starter template (`templates/remotion-opt-in/`) with explicit Remotion License v5.0 notice
 5. **Multi-agent installation guides & automated tests**: [`docs/installation.md`](docs/installation.md) · [`docs/installation.ja.md`](docs/installation.ja.md)
 
@@ -50,7 +50,7 @@ An open-source, AI-powered marketing toolkit for indie makers and developers.
 
 - Optional headless-free SVG/PNG renderers (e.g., Satori + resvg-js) for environments without Chromium
 - Additional visual card templates and localized community guides
-- Multi-step interactive Playwright demo storyboard specs
+- Multi-locale copy blocks inside `product.yaml` (`schema_version: "0.2"`)
 
 ---
 
@@ -80,15 +80,16 @@ npx playwright install chromium
 # Capture UI screenshots from your running local app
 pnpm exec tsx src/cli.ts screenshot --config product.yaml --out marketing/assets/screenshots
 
-# Render a 1200x630 OGP card PNG using your brand colors (and optional screenshot)
+# Render a 1200x630 OGP card PNG (screenshot optional; supports --lang, --one-liner, --footer, --hide-product-name)
 pnpm exec tsx src/cli.ts ogp \
   --config product.yaml \
   --template ogp \
   --screenshot marketing/assets/screenshots/home-desktop.png \
   --out marketing/assets/ogp/ogp.png
 
-# Record a product walkthrough and convert to MP4 + palette-optimized GIF (requires external ffmpeg)
+# Record a product walkthrough (default scroll or interactive --steps YAML/JSON) and convert to MP4 + GIF (requires external ffmpeg)
 pnpm exec tsx src/cli.ts demo --config product.yaml --out marketing/assets/demo --duration 8 --format both
+pnpm exec tsx src/cli.ts demo --config product.yaml --steps demo-steps.yaml --out marketing/assets/demo --format both
 ```
 
 ---

@@ -71,6 +71,8 @@ brand:
     display: "system-ui"
     body: "system-ui"
   logo_path: ""
+  # Allowed values: icon | wordmark (wordmark suppresses adjacent text product name on visual cards)
+  logo_type: "icon"
 
 languages:
   primary: "en"

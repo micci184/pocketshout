@@ -4,7 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadProductConfig } from "../src/config/schema.js";
-import { recordProductDemo } from "../src/video/demo.js";
+import {
+  MAX_DEMO_STEPS,
+  MAX_STEP_WAIT_MS,
+  recordProductDemo,
+  validateDemoStepsString,
+} from "../src/video/demo.js";
 import {
   buildGifEncodeArgs,
   buildGifPaletteArgs,
@@ -15,12 +20,15 @@ import {
 } from "../src/video/ffmpeg.js";
 import { resolveChromiumExecutablePath } from "../src/visual/browser.js";
 import {
+  buildVisualCardHtml,
   escapeHtml,
   generateVisualCard,
   renderTemplateHtml,
   resolveConfigRelativeAsset,
+  resolveVisualLang,
   safeHexColor,
   sanitizeFontFamily,
+  type VisualTemplateName,
 } from "../src/visual/ogp.js";
 import {
   assertSafeHttpUrl,
@@ -164,6 +172,7 @@ describe("media security & argument builders", () => {
             colors: { brand: "", primary: "", background: "", surface: "", text: "", muted: "", accent: "", danger: "" },
             fonts: { display: "system-ui", body: "system-ui" },
             logo_path: "",
+            logo_type: "icon",
           },
           languages: { primary: "en", supported: ["en"] },
           channels: { targets: ["x"] },
@@ -208,6 +217,217 @@ describe("media security & argument builders", () => {
     });
     expect(gifArgs).toContain(path.resolve("/tmp/out.gif"));
     expect(gifArgs.some((a) => a.includes("paletteuse"))).toBe(true);
+  });
+
+  it("renders balanced no-screenshot layouts without preview-placeholder and preserves 2-column screenshot showcase", async () => {
+    const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+    const cfg = await loadProductConfig(cfgPath);
+    expect(cfg.ok && cfg.config).toBeTruthy();
+
+    const templates: VisualTemplateName[] = ["ogp", "social-square", "release-card"];
+    for (const template of templates) {
+      const noShot = await buildVisualCardHtml({
+        config: cfg.config!,
+        configDir: path.dirname(cfgPath),
+        template,
+      });
+      expect(noShot.html).toContain("no-screenshot");
+      expect(noShot.html).not.toContain("preview-placeholder");
+      expect(noShot.html).not.toContain("placeholder-title");
+      expect(noShot.html).not.toContain("placeholder-sub");
+      if (template === "social-square" || template === "release-card") {
+        expect(noShot.html).toContain("Random 1:1 matching");
+      }
+    }
+
+    const tmp = await makeTempDir();
+    const fakeShot = path.join(tmp, "shot.png");
+    await writeFile(fakeShot, Buffer.from("89504e470d0a1a0a", "hex"));
+
+    for (const template of templates) {
+      const withShot = await buildVisualCardHtml({
+        config: cfg.config!,
+        configDir: path.dirname(cfgPath),
+        template,
+        screenshotPath: fakeShot,
+      });
+      expect(withShot.html).toContain("has-screenshot");
+      expect(withShot.html).toContain('class="preview-frame"');
+      expect(withShot.html).toContain("data:image/png;base64,");
+    }
+  });
+
+  it("handles wordmark logo_type and --hide-product-name without duplicating product name", async () => {
+    const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+    const cfg = await loadProductConfig(cfgPath);
+    expect(cfg.ok && cfg.config).toBeTruthy();
+
+    const tmp = await makeTempDir();
+    const logoSvg = path.join(tmp, "wordmark.svg");
+    await writeFile(logoSvg, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 32"><text y="24">chatpop</text></svg>', "utf8");
+
+    const wordmarkConfig = {
+      ...cfg.config!,
+      brand: { ...cfg.config!.brand, logo_type: "wordmark" as const },
+    };
+
+    // Wordmark + rendered logo => suppresses adjacent product-name
+    const withWordmarkLogo = await buildVisualCardHtml({
+      config: wordmarkConfig,
+      template: "ogp",
+      logoPath: logoSvg,
+    });
+    expect(withWordmarkLogo.html).toContain("brand-logo--wordmark");
+    expect(withWordmarkLogo.html).not.toContain('<span class="product-name">');
+
+    // Wordmark WITHOUT logo => still shows product-name next to brand-dot
+    const wordmarkWithoutLogo = await buildVisualCardHtml({
+      config: wordmarkConfig,
+      template: "ogp",
+    });
+    expect(wordmarkWithoutLogo.html).toContain('class="brand-dot"');
+    expect(wordmarkWithoutLogo.html).toContain('<span class="product-name">chatpop</span>');
+
+    // Icon logo => keeps product-name by default
+    const iconWithLogo = await buildVisualCardHtml({
+      config: cfg.config!,
+      template: "ogp",
+      logoPath: logoSvg,
+    });
+    expect(iconWithLogo.html).toContain('<span class="product-name">chatpop</span>');
+
+    // Explicit --hide-product-name => suppresses product-name even for icon logo
+    const hiddenByFlag = await buildVisualCardHtml({
+      config: cfg.config!,
+      template: "ogp",
+      logoPath: logoSvg,
+      hideProductName: true,
+    });
+    expect(hiddenByFlag.html).not.toContain('<span class="product-name">');
+  });
+
+  it("supports --lang, --one-liner, --footer overrides with strict validation, escaping, and CJK wrapping", async () => {
+    const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+    const cfg = await loadProductConfig(cfgPath);
+    expect(cfg.ok && cfg.config).toBeTruthy();
+
+    expect(resolveVisualLang(undefined, cfg.config!)).toBe("en");
+    expect(resolveVisualLang("ja", cfg.config!)).toBe("ja");
+    expect(resolveVisualLang("zh-Hans", cfg.config!)).toBe("zh-Hans");
+    expect(() => resolveVisualLang("", cfg.config!)).toThrow(/Invalid --lang/);
+    expect(() => resolveVisualLang('ja" onload="alert(1)', cfg.config!)).toThrow(/Invalid --lang/);
+    expect(() => resolveVisualLang("english", cfg.config!)).toThrow(/Invalid --lang/);
+
+    const rendered = await buildVisualCardHtml({
+      config: cfg.config!,
+      template: "ogp",
+      lang: "ja",
+      headline: "知らない誰かと、ちょっとだけ。",
+      oneLiner: '<b>Cloudflare Workers</b> & Durable Objects で動く匿名チャット',
+      footer: 'github.com/micci184/chatpop <script>x</script>',
+    });
+
+    expect(rendered.html).toContain('<html lang="ja">');
+    expect(rendered.html).toContain("word-break: auto-phrase;");
+    expect(rendered.html).toContain("line-break: strict;");
+    expect(rendered.html).toContain("overflow-wrap: anywhere;");
+    expect(rendered.html).toContain("知らない誰かと、ちょっとだけ。");
+    expect(rendered.html).toContain("&lt;b&gt;Cloudflare Workers&lt;/b&gt; &amp; Durable Objects で動く匿名チャット");
+    expect(rendered.html).toContain("github.com/micci184/chatpop &lt;script&gt;x&lt;/script&gt;");
+    expect(rendered.html).not.toContain("<script>x</script>");
+  });
+
+  it("validates declarative demo --steps YAML/JSON strictly and enforces security guardrails", () => {
+    const validYaml = `
+default_timeout_ms: 3000
+steps:
+  - action: wait
+    ms: 300
+  - action: fill
+    selector: "#query"
+    value: "hello demo"
+  - action: click
+    selector: "#submit"
+  - action: hover
+    selector: "#badge"
+  - action: press
+    key: "Enter"
+  - action: scroll
+    y: 200
+  - action: scroll
+    selector: "#footer"
+  - action: capture
+    count: 3
+    interval_ms: 50
+`;
+    const okYaml = validateDemoStepsString(validYaml, "yaml");
+    expect(okYaml.ok).toBe(true);
+    expect(okYaml.config?.steps).toHaveLength(8);
+    expect(okYaml.warnings).toEqual([]);
+
+    // Bare JSON array is also accepted
+    const okJson = validateDemoStepsString(
+      JSON.stringify([{ action: "wait", ms: 200 }, { action: "capture", count: 2 }]),
+      "json",
+    );
+    expect(okJson.ok).toBe(true);
+    expect(okJson.config?.steps).toHaveLength(2);
+
+    // Rejects arbitrary JS / unknown actions or extra fields
+    const evilEval = validateDemoStepsString(
+      JSON.stringify({ steps: [{ action: "evaluate", script: "alert(1)" }] }),
+      "json",
+    );
+    expect(evilEval.ok).toBe(false);
+
+    const extraField = validateDemoStepsString(
+      JSON.stringify({ steps: [{ action: "click", selector: "#btn", eval: "process.exit(1)" }] }),
+      "json",
+    );
+    expect(extraField.ok).toBe(false);
+
+    // Rejects excessive step count and unbounded wait
+    const tooMany = validateDemoStepsString(
+      JSON.stringify(Array.from({ length: MAX_DEMO_STEPS + 1 }, () => ({ action: "wait", ms: 10 }))),
+      "json",
+    );
+    expect(tooMany.ok).toBe(false);
+
+    const tooLongWait = validateDemoStepsString(
+      JSON.stringify([{ action: "wait", ms: MAX_STEP_WAIT_MS + 1 }]),
+      "json",
+    );
+    expect(tooLongWait.ok).toBe(false);
+
+    // Rejects scroll without selector/x/y and invalid press key
+    expect(validateDemoStepsString(JSON.stringify([{ action: "scroll" }]), "json").ok).toBe(false);
+    expect(
+      validateDemoStepsString(JSON.stringify([{ action: "press", key: "Enter; alert(1)" }]), "json").ok,
+    ).toBe(false);
+
+    // Rejects secrets and forbidden keys inside steps file
+    const fakeToken = ["ghp", "AbCdEfGhIjKlMnOpQrSt123456"].join("_");
+    const secretInFill = validateDemoStepsString(
+      JSON.stringify([{ action: "fill", selector: "#tok", value: fakeToken }]),
+      "json",
+    );
+    expect(secretInFill.ok).toBe(false);
+    expect(secretInFill.errors.some((e) => e.includes("Potential secret"))).toBe(true);
+
+    const forbiddenKeyInSteps = validateDemoStepsString(
+      `api_key: "nope"\nsteps:\n  - action: wait\n    ms: 100\n`,
+      "yaml",
+    );
+    expect(forbiddenKeyInSteps.ok).toBe(false);
+    expect(forbiddenKeyInSteps.errors.some((e) => e.includes("Forbidden secret key"))).toBe(true);
+
+    // Emits clear warning when filling a password-like selector with dummy data
+    const passwordWarn = validateDemoStepsString(
+      JSON.stringify([{ action: "fill", selector: "#demo-password", value: "dummy-pass" }]),
+      "json",
+    );
+    expect(passwordWarn.ok).toBe(true);
+    expect(passwordWarn.warnings.some((w) => w.includes("sensitive-looking field"))).toBe(true);
   });
 });
 
@@ -289,6 +509,124 @@ describe("Playwright & FFmpeg local smoke tests", async () => {
 
         const gifHeader = (await readFile(result.gifPath!)).subarray(0, 6).toString("ascii");
         expect(gifHeader).toMatch(/^GIF8[79]a$/);
+      } finally {
+        await server.close();
+      }
+    },
+  );
+
+  it.skipIf(!isCI && (!chromiumPath || !ffmpegStatus.available))(
+    "executes declarative --steps (wait/fill/click/hover/press/scroll/capture) against a local interactive page",
+    async () => {
+      if (isCI) {
+        expect(chromiumPath, "Chromium binary must be installed in CI").toBeTruthy();
+        expect(ffmpegStatus.available, "External ffmpeg CLI must be installed in CI").toBe(true);
+      }
+
+      const observedEvents: string[] = [];
+      const server = http.createServer((req, res) => {
+        const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+        if (reqUrl.pathname === "/event") {
+          const type = reqUrl.searchParams.get("type") ?? "";
+          const val = reqUrl.searchParams.get("val") ?? "";
+          observedEvents.push(`${type}:${val}`);
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(`<!doctype html>
+          <html>
+            <head>
+              <meta charset="utf-8" />
+              <title>interactive demo page</title>
+              <style>
+                body { margin: 0; padding: 32px; font-family: system-ui, sans-serif; background: #FAFAF2; color: #20251D; }
+                #badge { display: inline-block; padding: 8px 16px; background: #DDFC55; border: 2px solid #20251D; margin-top: 16px; }
+                #bottom { margin-top: 900px; padding: 24px; background: #EAEAE5; }
+              </style>
+            </head>
+            <body>
+              <h1>Interactive App</h1>
+              <input id="msg" type="text" placeholder="Type message" />
+              <button id="send" type="button">Send</button>
+              <div id="badge">Hover Target</div>
+              <pre id="log"></pre>
+              <footer id="bottom">Scrolled Footer</footer>
+              <script>
+                const log = document.getElementById("log");
+                const input = document.getElementById("msg");
+                function emit(type, val) {
+                  log.textContent += type + ":" + val + "\\n";
+                  fetch("/event?type=" + encodeURIComponent(type) + "&val=" + encodeURIComponent(val));
+                }
+                document.getElementById("send").addEventListener("click", () => emit("click", input.value));
+                document.getElementById("badge").addEventListener("mouseenter", () => emit("hover", "badge"));
+                input.addEventListener("keydown", (e) => {
+                  if (e.key === "Enter") emit("press", input.value);
+                });
+              </script>
+            </body>
+          </html>`);
+      });
+
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("Failed to bind interactive test server");
+      }
+      const url = `http://127.0.0.1:${address.port}/`;
+      const tmp = await makeTempDir();
+
+      try {
+        const stepsPath = path.join(tmp, "steps.yaml");
+        await writeFile(
+          stepsPath,
+          `default_timeout_ms: 4000
+steps:
+  - action: wait
+    ms: 150
+  - action: fill
+    selector: "#msg"
+    value: "hello interactive"
+  - action: click
+    selector: "#send"
+  - action: hover
+    selector: "#badge"
+  - action: press
+    selector: "#msg"
+    key: "Enter"
+  - action: scroll
+    selector: "#bottom"
+  - action: scroll
+    x: 0
+    y: 0
+  - action: capture
+    count: 3
+    interval_ms: 30
+`,
+          "utf8",
+        );
+
+        const result = await recordProductDemo({
+          url,
+          stepsPath,
+          outDir: path.join(tmp, "demo"),
+          baseName: "interactive",
+          width: 800,
+          height: 450,
+          format: "both",
+        });
+
+        expect(observedEvents).toContain("click:hello interactive");
+        expect(observedEvents).toContain("hover:badge");
+        expect(observedEvents).toContain("press:hello interactive");
+        expect(result.frameCount).toBeGreaterThanOrEqual(10);
+        expect(result.ffmpegAvailable).toBe(true);
+        expect(result.mp4Path).toBeTruthy();
+        expect(result.gifPath).toBeTruthy();
+        expect((await stat(result.mp4Path!)).size).toBeGreaterThan(1000);
+        expect((await stat(result.gifPath!)).size).toBeGreaterThan(1000);
       } finally {
         await server.close();
       }

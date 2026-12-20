@@ -9,6 +9,8 @@ export const PRODUCT_STATUSES = [
   "launched",
 ] as const;
 
+export const LOGO_TYPES = ["icon", "wordmark"] as const;
+
 export const SUPPORTED_CHANNELS = [
   "x",
   "linkedin",
@@ -142,6 +144,7 @@ export const productConfigSchema = z
         .optional()
         .default({ display: "system-ui", body: "system-ui" }),
       logo_path: z.string().trim().optional().default(""),
+      logo_type: z.enum(LOGO_TYPES).optional().default("icon"),
     }),
     languages: z.object({
       primary: z.string().trim().min(2).max(16),

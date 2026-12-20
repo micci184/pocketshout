@@ -1,7 +1,13 @@
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ProductConfig } from "../config/schema.js";
+import { parse as parseYaml } from "yaml";
+import { z } from "zod";
+import {
+  detectForbiddenKeys,
+  detectSecretsInText,
+  type ProductConfig,
+} from "../config/schema.js";
 import { launchBrowser } from "../visual/browser.js";
 import { assertSafeHttpUrl } from "../visual/screenshot.js";
 import {
@@ -11,6 +17,225 @@ import {
 } from "./ffmpeg.js";
 
 export type DemoOutputFormat = "both" | "mp4" | "gif";
+
+export const MAX_DEMO_STEPS = 50;
+export const MAX_STEP_WAIT_MS = 10_000;
+export const MAX_STEP_TIMEOUT_MS = 15_000;
+export const DEFAULT_STEP_TIMEOUT_MS = 5_000;
+export const MAX_CAPTURE_FRAMES_PER_STEP = 120;
+export const MAX_CAPTURE_INTERVAL_MS = 2_000;
+export const MAX_TOTAL_DEMO_FRAMES = 600;
+export const MAX_SELECTOR_LENGTH = 256;
+export const MAX_FILL_VALUE_LENGTH = 1_000;
+export const MAX_SCROLL_COORD = 20_000;
+
+const SAFE_KEY_RE = /^[A-Za-z0-9_+.-]{1,32}$/;
+const SENSITIVE_SELECTOR_RE = /password|passwd|secret|token|api[-_]?key/i;
+
+const selectorSchema = z
+  .string()
+  .trim()
+  .min(1, "Selector must not be empty")
+  .max(MAX_SELECTOR_LENGTH, `Selector must be at most ${MAX_SELECTOR_LENGTH} characters`)
+  .refine((value) => !/[\0\r\n]/.test(value), {
+    message: "Selector must not contain control characters or newlines",
+  });
+
+const stepTimeoutSchema = z
+  .number()
+  .int()
+  .min(100, "timeout_ms must be at least 100")
+  .max(MAX_STEP_TIMEOUT_MS, `timeout_ms must be at most ${MAX_STEP_TIMEOUT_MS}`);
+
+const waitStepSchema = z
+  .object({
+    action: z.literal("wait"),
+    ms: z
+      .number()
+      .int()
+      .min(0, "wait ms must be >= 0")
+      .max(MAX_STEP_WAIT_MS, `wait ms must be <= ${MAX_STEP_WAIT_MS}`),
+    capture: z.boolean().optional().default(true),
+  })
+  .strict();
+
+const scrollStepSchema = z
+  .object({
+    action: z.literal("scroll"),
+    selector: selectorSchema.optional(),
+    x: z.number().int().min(0).max(MAX_SCROLL_COORD).optional(),
+    y: z.number().int().min(0).max(MAX_SCROLL_COORD).optional(),
+    timeout_ms: stepTimeoutSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (step) => step.selector !== undefined || step.x !== undefined || step.y !== undefined,
+    { message: "scroll step requires at least one of 'selector', 'x', or 'y'" },
+  );
+
+const clickStepSchema = z
+  .object({
+    action: z.literal("click"),
+    selector: selectorSchema,
+    timeout_ms: stepTimeoutSchema.optional(),
+  })
+  .strict();
+
+const fillStepSchema = z
+  .object({
+    action: z.literal("fill"),
+    selector: selectorSchema,
+    value: z
+      .string()
+      .max(MAX_FILL_VALUE_LENGTH, `fill value must be at most ${MAX_FILL_VALUE_LENGTH} characters`),
+    timeout_ms: stepTimeoutSchema.optional(),
+  })
+  .strict();
+
+const hoverStepSchema = z
+  .object({
+    action: z.literal("hover"),
+    selector: selectorSchema,
+    timeout_ms: stepTimeoutSchema.optional(),
+  })
+  .strict();
+
+const pressStepSchema = z
+  .object({
+    action: z.literal("press"),
+    key: z
+      .string()
+      .trim()
+      .regex(SAFE_KEY_RE, "press key must be a valid Playwright key name (e.g. Enter, Tab, ArrowDown)"),
+    selector: selectorSchema.optional(),
+    timeout_ms: stepTimeoutSchema.optional(),
+  })
+  .strict();
+
+const captureStepSchema = z
+  .object({
+    action: z.literal("capture"),
+    count: z
+      .number()
+      .int()
+      .min(1, "capture count must be >= 1")
+      .max(MAX_CAPTURE_FRAMES_PER_STEP, `capture count must be <= ${MAX_CAPTURE_FRAMES_PER_STEP}`)
+      .optional()
+      .default(1),
+    interval_ms: z
+      .number()
+      .int()
+      .min(0, "capture interval_ms must be >= 0")
+      .max(MAX_CAPTURE_INTERVAL_MS, `capture interval_ms must be <= ${MAX_CAPTURE_INTERVAL_MS}`)
+      .optional()
+      .default(100),
+  })
+  .strict();
+
+export const demoStepSchema = z.discriminatedUnion("action", [
+  waitStepSchema,
+  scrollStepSchema,
+  clickStepSchema,
+  fillStepSchema,
+  hoverStepSchema,
+  pressStepSchema,
+  captureStepSchema,
+]);
+
+export type DemoStep = z.infer<typeof demoStepSchema>;
+
+const demoStepsArraySchema = z
+  .array(demoStepSchema)
+  .min(1, "Demo scenario must contain at least 1 step")
+  .max(MAX_DEMO_STEPS, `Demo scenario cannot exceed ${MAX_DEMO_STEPS} steps`);
+
+export const demoStepsFileSchema = z
+  .object({
+    default_timeout_ms: stepTimeoutSchema.optional().default(DEFAULT_STEP_TIMEOUT_MS),
+    steps: demoStepsArraySchema,
+  })
+  .strict();
+
+export type DemoStepsConfig = z.infer<typeof demoStepsFileSchema>;
+
+export interface DemoStepsValidationResult {
+  ok: boolean;
+  config?: DemoStepsConfig;
+  errors: string[];
+  warnings: string[];
+}
+
+function collectStepWarnings(steps: DemoStep[]): string[] {
+  const warnings: string[] = [];
+  steps.forEach((step, idx) => {
+    if (step.action === "fill" && SENSITIVE_SELECTOR_RE.test(step.selector)) {
+      warnings.push(
+        `Step ${idx + 1} (fill '${step.selector}') targets a sensitive-looking field; use dummy/sample values only and never real credentials.`,
+      );
+    }
+  });
+  return warnings;
+}
+
+export function validateDemoStepsString(
+  rawContent: string,
+  format: "yaml" | "json" = "yaml",
+): DemoStepsValidationResult {
+  const errors: string[] = [];
+
+  for (const finding of detectSecretsInText(rawContent)) {
+    errors.push(`${finding}. Do not place real credentials in demo step files; use dummy data.`);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = format === "json" ? JSON.parse(rawContent) : parseYaml(rawContent);
+  } catch (err) {
+    return {
+      ok: false,
+      errors: [
+        `${format.toUpperCase()} syntax error: ${err instanceof Error ? err.message : String(err)}`,
+      ],
+      warnings: [],
+    };
+  }
+
+  if (parsed === null || typeof parsed !== "object") {
+    return {
+      ok: false,
+      errors: [...errors, "Demo steps file must be a YAML/JSON object with 'steps' or an array of steps"],
+      warnings: [],
+    };
+  }
+
+  errors.push(...detectForbiddenKeys(parsed));
+
+  const normalized = Array.isArray(parsed) ? { steps: parsed } : parsed;
+  const schemaResult = demoStepsFileSchema.safeParse(normalized);
+  if (!schemaResult.success) {
+    for (const issue of schemaResult.error.issues) {
+      const fieldPath = issue.path.length > 0 ? issue.path.join(".") : "(root)";
+      errors.push(`${fieldPath}: ${issue.message}`);
+    }
+  }
+
+  if (errors.length > 0 || !schemaResult.success) {
+    return { ok: false, errors, warnings: [] };
+  }
+
+  return {
+    ok: true,
+    config: schemaResult.data,
+    errors: [],
+    warnings: collectStepWarnings(schemaResult.data.steps),
+  };
+}
+
+export async function loadDemoSteps(filePath: string): Promise<DemoStepsValidationResult> {
+  const raw = await readFile(filePath, "utf8");
+  const ext = path.extname(filePath).toLowerCase();
+  return validateDemoStepsString(raw, ext === ".json" ? "json" : "yaml");
+}
 
 export interface RecordDemoOptions {
   config?: ProductConfig;
@@ -23,6 +248,8 @@ export interface RecordDemoOptions {
   height?: number;
   format?: DemoOutputFormat;
   scrollDemo?: boolean;
+  stepsPath?: string;
+  steps?: DemoStep[];
 }
 
 export interface RecordDemoResult {
@@ -32,6 +259,34 @@ export interface RecordDemoResult {
   gifPath?: string;
   ffmpegAvailable: boolean;
   warnings: string[];
+}
+
+function resolveStepsConfig(
+  steps: DemoStep[] | undefined,
+): { config: DemoStepsConfig; warnings: string[] } {
+  const schemaResult = demoStepsFileSchema.safeParse({ steps });
+  if (!schemaResult.success) {
+    const details = schemaResult.error.issues
+      .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+      .join("; ");
+    throw new Error(`Invalid demo steps: ${details}`);
+  }
+
+  for (const step of schemaResult.data.steps) {
+    if (step.action === "fill") {
+      const secretFindings = detectSecretsInText(step.value);
+      if (secretFindings.length > 0) {
+        throw new Error(
+          `${secretFindings.join("; ")}. Do not place real credentials in demo fill steps; use dummy data.`,
+        );
+      }
+    }
+  }
+
+  return {
+    config: schemaResult.data,
+    warnings: collectStepWarnings(schemaResult.data.steps),
+  };
 }
 
 export async function recordProductDemo(options: RecordDemoOptions): Promise<RecordDemoResult> {
@@ -52,9 +307,24 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
   const height = Math.max(360, Math.min(1080, Math.round(options.height ?? 720)));
   const durationSec = Math.max(2, Math.min(60, options.durationSec ?? 5));
   const fps = Math.max(4, Math.min(20, Math.round(options.fps ?? 10)));
-  const totalFrames = Math.max(8, Math.round(durationSec * fps));
   const baseName = (options.baseName ?? "demo").replace(/[^a-zA-Z0-9_-]/g, "") || "demo";
   const format = options.format ?? "both";
+
+  const warnings: string[] = [];
+  let stepsConfig: DemoStepsConfig | undefined;
+
+  if (options.stepsPath?.trim()) {
+    const loaded = await loadDemoSteps(path.resolve(options.stepsPath.trim()));
+    if (!loaded.ok || !loaded.config) {
+      throw new Error(`Invalid steps file '${options.stepsPath}': ${loaded.errors.join("; ")}`);
+    }
+    stepsConfig = loaded.config;
+    warnings.push(...loaded.warnings);
+  } else if (options.steps) {
+    const resolved = resolveStepsConfig(options.steps);
+    stepsConfig = resolved.config;
+    warnings.push(...resolved.warnings);
+  }
 
   const resolvedOutDir = path.resolve(options.outDir);
   await mkdir(resolvedOutDir, { recursive: true });
@@ -77,6 +347,9 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
       }
     }
 
+    let capturedFrames = 0;
+    let frameCapWarned = false;
+
     const browser = await launchBrowser();
     try {
       const context = await browser.newContext({
@@ -87,21 +360,129 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
         const page = await context.newPage();
         await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 30_000 });
 
-        const maxScrollY = await page.evaluate(() =>
-          Math.max(0, Math.min(640, document.documentElement.scrollHeight - window.innerHeight)),
-        );
+        const captureFrame = async (): Promise<boolean> => {
+          if (capturedFrames >= MAX_TOTAL_DEMO_FRAMES) {
+            if (!frameCapWarned) {
+              frameCapWarned = true;
+              warnings.push(
+                `Reached maximum frame limit (${MAX_TOTAL_DEMO_FRAMES}); remaining captures were skipped.`,
+              );
+            }
+            return false;
+          }
+          capturedFrames += 1;
+          const frameFile = path.join(
+            framesDir,
+            `frame-${String(capturedFrames).padStart(4, "0")}.png`,
+          );
+          await page.screenshot({ path: frameFile, type: "png" });
+          return true;
+        };
 
-        for (let i = 0; i < totalFrames; i++) {
-          if (options.scrollDemo !== false && maxScrollY > 0) {
-            const progress = i / Math.max(1, totalFrames - 1);
-            const wave = progress <= 0.5 ? progress * 2 : (1 - progress) * 2;
-            const eased = wave < 0.5 ? 2 * wave * wave : 1 - Math.pow(-2 * wave + 2, 2) / 2;
-            const y = Math.round(maxScrollY * eased);
-            await page.evaluate((scrollTop) => window.scrollTo(0, scrollTop), y);
+        if (stepsConfig) {
+          const defaultTimeout = stepsConfig.default_timeout_ms;
+          await captureFrame();
+
+          for (const step of stepsConfig.steps) {
+            switch (step.action) {
+              case "wait": {
+                if (!step.capture) {
+                  if (step.ms > 0) {
+                    await page.waitForTimeout(step.ms);
+                  }
+                } else {
+                  const frameCount = Math.max(
+                    1,
+                    Math.min(
+                      MAX_CAPTURE_FRAMES_PER_STEP,
+                      Math.round((step.ms / 1000) * fps),
+                    ),
+                  );
+                  const sliceMs = step.ms > 0 ? Math.round(step.ms / frameCount) : 0;
+                  for (let i = 0; i < frameCount; i++) {
+                    if (sliceMs > 0) {
+                      await page.waitForTimeout(sliceMs);
+                    }
+                    if (!(await captureFrame())) break;
+                  }
+                }
+                break;
+              }
+              case "scroll": {
+                const timeout = step.timeout_ms ?? defaultTimeout;
+                if (step.selector) {
+                  await page.locator(step.selector).first().scrollIntoViewIfNeeded({ timeout });
+                } else {
+                  const targetX = step.x ?? 0;
+                  const targetY = step.y ?? 0;
+                  await page.evaluate(
+                    ({ x, y }) => window.scrollTo(x, y),
+                    { x: targetX, y: targetY },
+                  );
+                }
+                await captureFrame();
+                break;
+              }
+              case "click": {
+                const timeout = step.timeout_ms ?? defaultTimeout;
+                await page.locator(step.selector).first().click({ timeout });
+                await captureFrame();
+                break;
+              }
+              case "fill": {
+                const timeout = step.timeout_ms ?? defaultTimeout;
+                await page.locator(step.selector).first().fill(step.value, { timeout });
+                await captureFrame();
+                break;
+              }
+              case "hover": {
+                const timeout = step.timeout_ms ?? defaultTimeout;
+                await page.locator(step.selector).first().hover({ timeout });
+                await captureFrame();
+                break;
+              }
+              case "press": {
+                const timeout = step.timeout_ms ?? defaultTimeout;
+                if (step.selector) {
+                  await page.locator(step.selector).first().press(step.key, { timeout });
+                } else {
+                  await page.keyboard.press(step.key);
+                }
+                await captureFrame();
+                break;
+              }
+              case "capture": {
+                for (let i = 0; i < step.count; i++) {
+                  if (i > 0 && step.interval_ms > 0) {
+                    await page.waitForTimeout(step.interval_ms);
+                  }
+                  if (!(await captureFrame())) break;
+                }
+                break;
+              }
+            }
           }
 
-          const frameFile = path.join(framesDir, `frame-${String(i + 1).padStart(4, "0")}.png`);
-          await page.screenshot({ path: frameFile, type: "png" });
+          if (capturedFrames < 2) {
+            await captureFrame();
+          }
+        } else {
+          const totalFrames = Math.max(8, Math.min(MAX_TOTAL_DEMO_FRAMES, Math.round(durationSec * fps)));
+          const maxScrollY = await page.evaluate(() =>
+            Math.max(0, Math.min(640, document.documentElement.scrollHeight - window.innerHeight)),
+          );
+
+          for (let i = 0; i < totalFrames; i++) {
+            if (options.scrollDemo !== false && maxScrollY > 0) {
+              const progress = i / Math.max(1, totalFrames - 1);
+              const wave = progress <= 0.5 ? progress * 2 : (1 - progress) * 2;
+              const eased = wave < 0.5 ? 2 * wave * wave : 1 - Math.pow(-2 * wave + 2, 2) / 2;
+              const y = Math.round(maxScrollY * eased);
+              await page.evaluate((scrollTop) => window.scrollTo(0, scrollTop), y);
+            }
+
+            await captureFrame();
+          }
         }
       } finally {
         await context.close();
@@ -110,11 +491,10 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
       await browser.close();
     }
 
-    const warnings: string[] = [];
     if (!ffmpeg.available) {
       warnings.push(ffmpeg.installHint);
       return {
-        frameCount: totalFrames,
+        frameCount: capturedFrames,
         framesDir,
         ffmpegAvailable: false,
         warnings,
@@ -141,7 +521,7 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
     }
 
     return {
-      frameCount: totalFrames,
+      frameCount: capturedFrames,
       mp4Path,
       gifPath,
       ffmpegAvailable: true,

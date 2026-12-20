@@ -56,7 +56,11 @@ Usage:
       --template <name>    ogp | social-square | release-card (default: ogp)
       --out <file>         Output PNG path (default: marketing/assets/ogp/<template>.png)
       --headline <text>    Optional headline override
+      --one-liner <text>   Optional one-liner override
       --badge <text>       Optional badge override
+      --footer <text>      Optional footer override
+      --lang <tag>         Optional BCP-47 language tag override (e.g. en, ja, zh-Hans)
+      --hide-product-name  Hide adjacent text product name next to logo
       --screenshot <file>  Optional local PNG screenshot to embed
       --logo <file>        Optional local logo PNG/SVG to embed
 
@@ -66,8 +70,10 @@ Usage:
       --url <url>          Target http(s) URL (overrides config)
       --out <dir>          Output directory (default: marketing/assets/demo)
       --name <basename>    Output base filename (default: demo)
-      --duration <sec>     Recording duration in seconds (default: 5)
+      --duration <sec>     Recording duration in seconds (default: 5; scroll mode)
       --format <fmt>       both | mp4 | gif (default: both)
+      --steps <file>       Optional YAML/JSON declarative interaction steps file
+      --no-scroll          Disable default vertical scroll animation
 `);
 }
 
@@ -226,7 +232,11 @@ async function runOgp(args: string[]): Promise<number> {
       template: { type: "string", default: "ogp" },
       out: { type: "string" },
       headline: { type: "string" },
+      "one-liner": { type: "string" },
       badge: { type: "string" },
+      footer: { type: "string" },
+      lang: { type: "string" },
+      "hide-product-name": { type: "boolean", default: false },
       screenshot: { type: "string" },
       logo: { type: "string" },
     },
@@ -256,7 +266,11 @@ async function runOgp(args: string[]): Promise<number> {
     template,
     outFile,
     headline: values.headline,
+    oneLiner: values["one-liner"],
     badge: values.badge,
+    footer: values.footer,
+    lang: values.lang,
+    hideProductName: values["hide-product-name"],
     screenshotPath: values.screenshot,
     logoPath: values.logo,
   });
@@ -275,6 +289,7 @@ async function runDemo(args: string[]): Promise<number> {
       name: { type: "string", default: "demo" },
       duration: { type: "string", default: "5" },
       format: { type: "string", default: "both" },
+      steps: { type: "string" },
       "no-scroll": { type: "boolean", default: false },
     },
   });
@@ -307,6 +322,7 @@ async function runDemo(args: string[]): Promise<number> {
     durationSec,
     format,
     scrollDemo: !values["no-scroll"],
+    stepsPath: values.steps,
   });
 
   console.log(`Captured ${result.frameCount} demo frames.`);

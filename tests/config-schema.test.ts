@@ -44,6 +44,23 @@ describe("product.yaml schema & secret hygiene", () => {
     expect(res.config?.product.name).toBe("chatpop");
     expect(res.config?.product.status).toBe("in-development");
     expect(res.config?.brand.colors.brand).toBe("#DDFC55");
+    expect(res.config?.brand.logo_type).toBe("icon");
+  });
+
+  it("validates brand.logo_type values and defaults to 'icon'", () => {
+    const defaultRes = validateProductYamlString(MINIMAL_VALID_YAML);
+    expect(defaultRes.ok).toBe(true);
+    expect(defaultRes.config?.brand.logo_type).toBe("icon");
+
+    const wordmarkYaml = MINIMAL_VALID_YAML.replace("brand: {}", 'brand:\n  logo_type: "wordmark"');
+    const wordmarkRes = validateProductYamlString(wordmarkYaml);
+    expect(wordmarkRes.ok).toBe(true);
+    expect(wordmarkRes.config?.brand.logo_type).toBe("wordmark");
+
+    const invalidYaml = MINIMAL_VALID_YAML.replace("brand: {}", 'brand:\n  logo_type: "banner"');
+    const invalidRes = validateProductYamlString(invalidYaml);
+    expect(invalidRes.ok).toBe(false);
+    expect(invalidRes.errors.some((e) => e.includes("brand.logo_type"))).toBe(true);
   });
 
   it("rejects missing required fields", () => {
