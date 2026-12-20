@@ -7,6 +7,7 @@ import {
   readFile,
   realpath,
   rm,
+  rmdir,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -45,6 +46,7 @@ export interface InstallActionRecord {
   mode:
     | "symlink"
     | "copy"
+    | "unchanged"
     | "check-ok"
     | "check-missing"
     | "check-mismatch"
@@ -268,9 +270,37 @@ function isForeign(status: OwnershipStatus): boolean {
   );
 }
 
+const MANAGED_AGENT_PARENT_DIRS = new Set([".agents", ".claude", ".cursor"]);
+
+async function cleanupEmptyManagedDir(skillsDir: string, baseDir: string): Promise<void> {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedSkills = path.resolve(skillsDir);
+  if (!resolvedSkills.startsWith(resolvedBase + path.sep)) return;
+
+  try {
+    await rmdir(resolvedSkills);
+  } catch {
+    // Non-empty or already absent; never remove user files.
+    return;
+  }
+
+  const parentDir = path.dirname(resolvedSkills);
+  if (
+    path.dirname(parentDir) === resolvedBase &&
+    MANAGED_AGENT_PARENT_DIRS.has(path.basename(parentDir))
+  ) {
+    try {
+      await rmdir(parentDir);
+    } catch {
+      // Parent holds other agent config/files; leave intact.
+    }
+  }
+}
+
 export async function installSkills(options: InstallOptions): Promise<InstallSummary> {
   const resolvedSource = path.resolve(options.sourceDir);
   const targetRoot = path.resolve(options.targetRoot ?? process.cwd());
+  const baseDir = options.scope === "user" ? os.homedir() : targetRoot;
   const skills = await listCanonicalSkills(resolvedSource);
   const destinations = resolveAgentSkillDirs(
     options.agents,
@@ -294,6 +324,8 @@ export async function installSkills(options: InstallOptions): Promise<InstallSum
     if (!options.dryRun && !options.check && !options.uninstall) {
       await mkdir(dest.dir, { recursive: true });
     }
+
+    let removedAnyInDest = false;
 
     for (const skill of skills) {
       const destPath = path.join(dest.dir, skill.name);
@@ -391,6 +423,7 @@ export async function installSkills(options: InstallOptions): Promise<InstallSum
         }
         if (!options.dryRun) {
           await rm(destPath, { recursive: true, force: true });
+          removedAnyInDest = true;
         }
         actions.push({
           agentGroup: dest.label,
@@ -418,6 +451,33 @@ export async function installSkills(options: InstallOptions): Promise<InstallSum
           detail: "Preserved non-pocketshout entry",
         });
         continue;
+      }
+
+      if (!options.copy && ownership.kind === "owned-symlink") {
+        actions.push({
+          agentGroup: dest.label,
+          skill: skill.name,
+          sourcePath: skill.fullPath,
+          destPath,
+          mode: "unchanged",
+          detail: "Already linked to canonical source",
+        });
+        continue;
+      }
+
+      if (options.copy && ownership.kind === "owned-copy") {
+        const diffs = await diffCopiedSkillDir(skill.realPath, destPath);
+        if (diffs.length === 0) {
+          actions.push({
+            agentGroup: dest.label,
+            skill: skill.name,
+            sourcePath: skill.fullPath,
+            destPath,
+            mode: "unchanged",
+            detail: "Copied directory already matches canonical source",
+          });
+          continue;
+        }
       }
 
       if (options.dryRun) {
@@ -484,6 +544,10 @@ export async function installSkills(options: InstallOptions): Promise<InstallSum
           throw err;
         }
       }
+    }
+
+    if (options.uninstall && !options.dryRun && removedAnyInDest) {
+      await cleanupEmptyManagedDir(dest.dir, baseDir);
     }
   }
 

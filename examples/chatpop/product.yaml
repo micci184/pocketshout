@@ -1,6 +1,6 @@
 # Sample product configuration for pocketshout (reference example only).
 # Based on public repository information from https://github.com/micci184/chatpop
-# (verified 2026-12-19). pocketshout itself is product-agnostic and does not depend on chatpop.
+# (verified 2026-12-21). pocketshout itself is product-agnostic and does not depend on chatpop.
 
 schema_version: "0.1"
 
@@ -38,8 +38,10 @@ positioning:
     - "Random 1:1 matching via a single server-side queue with a quick Next action"
     - "Account-free anonymous sessions with optional non-stored profile hints (nickname, age group, region)"
     - "Message bodies are relayed in memory only—never stored or written to logs"
+    - "Live online count on the top screen (aggregate total only) and optional daily opening hours"
     - "POP Reactions (5 one-tap floating reactions, never stored, Reduced Motion aware)"
-    - "Optional POP Passport (off by default) to collect connection-country stamps locally on device"
+    - "Optional POP Passport (off by default): on-device country stamps, opt-in recovery-phrase backup, and in-browser share image"
+    - "Share actions (system share / Post on X / copy link, no tracking SDK) and Add to Home Screen web manifest"
     - "Safety controls: per-session block, time-limited operator report records, Cloudflare Turnstile, rate limits, and emergency stop"
     - "Acid Green UI checked against WCAG 2.2 AA with 8 display languages (JA, EN, KO, ZH-Hans, ZH-Hant, ES, FR, TH)"
     - "Rebrandable via validated settings and guided by bundled Agent Skills"
