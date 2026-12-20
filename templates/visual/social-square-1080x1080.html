@@ -5,14 +5,18 @@
     <meta name="viewport" content="width=1080, initial-scale=1.0" />
     <title>{{PRODUCT_NAME}} — Social Square</title>
     <style>
+      {{FONT_FACE_CSS}}
       :root {
         --brand: {{COLOR_BRAND}};
+        --on-brand: {{COLOR_ON_BRAND}};
         --primary: {{COLOR_PRIMARY}};
+        --on-primary: {{COLOR_ON_PRIMARY}};
         --bg: {{COLOR_BACKGROUND}};
         --surface: {{COLOR_SURFACE}};
         --text: {{COLOR_TEXT}};
         --muted: {{COLOR_MUTED}};
         --accent: {{COLOR_ACCENT}};
+        --border: {{COLOR_BORDER}};
         --font-display: {{FONT_DISPLAY}};
         --font-body: {{FONT_BODY}};
       }
@@ -87,7 +91,7 @@
         padding: 8px 18px;
         border-radius: 999px;
         background: var(--accent);
-        border: 1.5px solid color-mix(in srgb, var(--primary) 16%, transparent);
+        border: 1.5px solid var(--border);
         color: var(--primary);
         font-size: 18px;
         font-weight: 600;
@@ -168,7 +172,7 @@
         max-height: 460px;
         border-radius: 24px;
         overflow: hidden;
-        border: 2px solid color-mix(in srgb, var(--primary) 16%, var(--accent));
+        border: 2px solid var(--border);
         background: var(--surface);
         box-shadow: 0 18px 40px rgba(0, 0, 0, 0.06);
       }
@@ -184,7 +188,7 @@
         width: 100%;
         max-height: 100%;
         border-radius: 24px;
-        border: 2px solid color-mix(in srgb, var(--primary) 18%, var(--accent));
+        border: 2px solid var(--border);
         background: color-mix(in srgb, var(--primary) 3%, var(--surface));
         padding: 36px 40px;
         position: relative;
@@ -259,7 +263,7 @@
         align-items: center;
         justify-content: space-between;
         padding-top: 20px;
-        border-top: 2px solid color-mix(in srgb, var(--primary) 14%, var(--accent));
+        border-top: 2px solid var(--border);
         font-size: 20px;
         font-weight: 600;
         color: var(--muted);

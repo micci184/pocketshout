@@ -2,19 +2,24 @@ import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pickContrastingTextColor } from "../config/colors.js";
 import { collectCopyLengthWarnings, type ProductConfig } from "../config/schema.js";
 import { launchBrowser } from "../visual/browser.js";
 import {
+  detectMissingLocalFonts,
   escapeHtml,
   readImageAsDataUri,
   renderTemplateHtml,
+  resolveBrandDerivedColors,
+  resolveBrandFonts,
   resolveConfigRelativeAsset,
   resolveVisualLang,
-  safeHexColor,
-  sanitizeFontFamily,
+  type ExpectedLocalFont,
 } from "../visual/ogp.js";
 import type { DemoOutputFormat } from "./demo.js";
 import { checkFfmpeg, encodeFramesToGif, encodeFramesToMp4 } from "./ffmpeg.js";
+
+export { pickContrastingTextColor };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_TEMPLATE_DIR = path.resolve(__dirname, "../../templates/visual");
@@ -44,36 +49,6 @@ export const MAX_PROMO_FEATURES = 3;
 export const MIN_PROMO_FPS = 8;
 export const MAX_PROMO_FPS = 20;
 
-export function pickContrastingTextColor(
-  bgHex: string,
-  darkFallback = "#111827",
-  lightFallback = "#FFFFFF",
-): string {
-  const cleaned = bgHex.trim().replace(/^#/, "");
-  let r = 0;
-  let g = 0;
-  let b = 0;
-
-  if (cleaned.length === 3) {
-    r = Number.parseInt(cleaned[0]! + cleaned[0]!, 16);
-    g = Number.parseInt(cleaned[1]! + cleaned[1]!, 16);
-    b = Number.parseInt(cleaned[2]! + cleaned[2]!, 16);
-  } else if (cleaned.length === 6 || cleaned.length === 8) {
-    r = Number.parseInt(cleaned.slice(0, 2), 16);
-    g = Number.parseInt(cleaned.slice(2, 4), 16);
-    b = Number.parseInt(cleaned.slice(4, 6), 16);
-  } else {
-    return lightFallback;
-  }
-
-  const toLinear = (channel: number): number => {
-    const s = channel / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  };
-  const luminance = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-  return luminance > 0.35 ? darkFallback : lightFallback;
-}
-
 export interface GeneratePromoOptions {
   config: ProductConfig;
   outDir: string;
@@ -92,6 +67,8 @@ export interface GeneratePromoOptions {
   screenshotPaths?: string[];
   logoPath?: string;
   hideProductName?: boolean;
+  fontDisplayFile?: string;
+  fontBodyFile?: string;
 }
 
 export interface GeneratePromoResult {
@@ -115,6 +92,7 @@ export async function buildPromoMotionHtml(
   gifWidth: number;
   durationMs: number;
   warnings: string[];
+  expectedLocalFonts: ExpectedLocalFont[];
 }> {
   const aspect: PromoAspect = options.aspect ?? "landscape";
   if (!(aspect in PROMO_ASPECTS)) {
@@ -128,31 +106,25 @@ export async function buildPromoMotionHtml(
 
   const { product, brand, positioning } = options.config;
   const lang = resolveVisualLang(options.lang, options.config);
-  const brandColor = safeHexColor(brand.colors.brand, "#2563EB");
-  const primaryColor = safeHexColor(brand.colors.primary, "#111827");
-  const bgColor = safeHexColor(brand.colors.background, "#FFFFFF");
-  const surfaceColor = safeHexColor(brand.colors.surface, bgColor);
-  const textColor = safeHexColor(brand.colors.text, primaryColor);
-  const mutedColor = safeHexColor(brand.colors.muted, "#52525B");
-  const accentColor = safeHexColor(brand.colors.accent, "#E4E4E7");
-
-  const onBrandColor = pickContrastingTextColor(
+  const {
     brandColor,
-    pickContrastingTextColor(primaryColor, "#FFFFFF", "#111827") === "#FFFFFF"
-      ? primaryColor
-      : "#111827",
-    "#FFFFFF",
-  );
-  const onPrimaryColor = pickContrastingTextColor(primaryColor, "#111827", "#FFFFFF");
+    onBrandColor,
+    primaryColor,
+    onPrimaryColor,
+    bgColor,
+    surfaceColor,
+    textColor,
+    mutedColor,
+    accentColor,
+    borderColor,
+  } = resolveBrandDerivedColors(brand.colors);
 
-  const displayFont = sanitizeFontFamily(
-    brand.fonts.display,
-    'system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif',
-  );
-  const bodyFont = sanitizeFontFamily(
-    brand.fonts.body,
-    'system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif',
-  );
+  const { displayFont, bodyFont, fontFaceCss, expectedLocalFonts } = await resolveBrandFonts({
+    config: options.config,
+    configDir: options.configDir,
+    fontDisplayFile: options.fontDisplayFile,
+    fontBodyFile: options.fontBodyFile,
+  });
 
   const rawScreenshots = (options.screenshotPaths ?? [])
     .map((p) => p.trim())
@@ -252,6 +224,8 @@ export async function buildPromoMotionHtml(
     COLOR_TEXT: textColor,
     COLOR_MUTED: mutedColor,
     COLOR_ACCENT: accentColor,
+    COLOR_BORDER: borderColor,
+    FONT_FACE_CSS: fontFaceCss,
     FONT_DISPLAY: displayFont,
     FONT_BODY: bodyFont,
   });
@@ -263,6 +237,7 @@ export async function buildPromoMotionHtml(
     gifWidth: spec.gifWidth,
     durationMs,
     warnings,
+    expectedLocalFonts,
   };
 }
 
@@ -304,6 +279,7 @@ export async function generatePromoVideo(
       }
     }
 
+    const warnings = [...built.warnings];
     const browser = await launchBrowser();
     try {
       const context = await browser.newContext({
@@ -314,6 +290,7 @@ export async function generatePromoVideo(
       try {
         const page = await context.newPage();
         await page.setContent(built.html, { waitUntil: "load" });
+        warnings.push(...(await detectMissingLocalFonts(page, built.expectedLocalFonts)));
 
         for (let i = 0; i < totalFrames; i++) {
           const timeMs =
@@ -337,7 +314,6 @@ export async function generatePromoVideo(
       await browser.close();
     }
 
-    const warnings = [...built.warnings];
     if (!ffmpeg.available) {
       warnings.push(ffmpeg.installHint);
       return {

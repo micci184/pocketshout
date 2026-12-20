@@ -5,14 +5,18 @@
     <meta name="viewport" content="width=1200, initial-scale=1.0" />
     <title>{{PRODUCT_NAME}} — OGP</title>
     <style>
+      {{FONT_FACE_CSS}}
       :root {
         --brand: {{COLOR_BRAND}};
+        --on-brand: {{COLOR_ON_BRAND}};
         --primary: {{COLOR_PRIMARY}};
+        --on-primary: {{COLOR_ON_PRIMARY}};
         --bg: {{COLOR_BACKGROUND}};
         --surface: {{COLOR_SURFACE}};
         --text: {{COLOR_TEXT}};
         --muted: {{COLOR_MUTED}};
         --accent: {{COLOR_ACCENT}};
+        --border: {{COLOR_BORDER}};
         --font-display: {{FONT_DISPLAY}};
         --font-body: {{FONT_BODY}};
       }
@@ -109,7 +113,7 @@
         padding: 7px 16px;
         border-radius: 999px;
         background: var(--accent);
-        border: 1.5px solid color-mix(in srgb, var(--primary) 16%, transparent);
+        border: 1.5px solid var(--border);
         color: var(--primary);
         font-size: 14px;
         font-weight: 600;
@@ -203,7 +207,7 @@
         align-items: center;
         gap: 12px;
         padding-top: 18px;
-        border-top: 2px solid color-mix(in srgb, var(--primary) 14%, var(--accent));
+        border-top: 2px solid var(--border);
         font-size: 16px;
         font-weight: 600;
         color: var(--muted);
@@ -235,7 +239,7 @@
         height: 440px;
         border-radius: 20px;
         overflow: hidden;
-        border: 2px solid color-mix(in srgb, var(--primary) 16%, var(--accent));
+        border: 2px solid var(--border);
         background: var(--surface);
         box-shadow: 0 20px 44px rgba(0, 0, 0, 0.08);
       }

@@ -1,4 +1,18 @@
 export {
+  contrastRatio,
+  parseHexRgb,
+  pickContrastingTextColor,
+  relativeLuminance,
+  type RgbColor,
+} from "./config/colors.js";
+
+export {
+  initProductConfig,
+  type InitProductConfigOptions,
+  type InitProductConfigResult,
+} from "./config/init.js";
+
+export {
   FORBIDDEN_SECRET_KEYS,
   LOGO_TYPES,
   MAX_ONE_LINER_LENGTH,
@@ -9,6 +23,8 @@ export {
   SAFE_RELATIVE_PATH_RE,
   SECRET_VALUE_PATTERNS,
   SUPPORTED_CHANNELS,
+  collectAvoidWordWarnings,
+  collectColorContrastWarnings,
   collectCopyLengthWarnings,
   detectForbiddenKeys,
   detectSecretsInText,
@@ -42,12 +58,16 @@ export {
 } from "./installer/install-skills.js";
 
 export {
+  PAGE_WAIT_UNTIL_OPTIONS,
   VIEWPORT_PRESETS,
   assertSafeHttpUrl,
   assertSameOriginPath,
   buildScreenshotTargets,
   captureScreenshots,
+  formatNavigationError,
+  resolvePageWaitUntil,
   resolveSafeOutputFile,
+  type PageWaitUntil,
   type ScreenshotTarget,
   type ViewportPresetName,
 } from "./visual/screenshot.js";
@@ -56,13 +76,20 @@ export {
   SAFE_LANG_TAG_RE,
   VISUAL_TEMPLATES,
   buildVisualCardHtml,
+  detectMissingLocalFonts,
   escapeHtml,
+  extractPrimaryCustomFontName,
   generateVisualCard,
+  readFontAsDataUri,
+  readImageAsDataUri,
   renderTemplateHtml,
+  resolveBrandDerivedColors,
+  resolveBrandFonts,
   resolveConfigRelativeAsset,
   resolveVisualLang,
   safeHexColor,
   sanitizeFontFamily,
+  type ExpectedLocalFont,
   type RenderVisualCardOptions,
   type VisualTemplateName,
 } from "./visual/ogp.js";
@@ -118,7 +145,6 @@ export {
   PROMO_ASPECTS,
   buildPromoMotionHtml,
   generatePromoVideo,
-  pickContrastingTextColor,
   type GeneratePromoOptions,
   type GeneratePromoResult,
   type PromoAspect,

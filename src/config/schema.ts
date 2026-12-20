@@ -1,6 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile, realpath } from "node:fs/promises";
+import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { contrastRatio } from "./colors.js";
 
 export const PRODUCT_STATUSES = [
   "concept",
@@ -136,32 +138,38 @@ export const productConfigSchema = z
       colors: z
         .object({
           brand: hexColorSchema.optional().default(""),
+          on_brand: hexColorSchema.optional().default(""),
           primary: hexColorSchema.optional().default(""),
           background: hexColorSchema.optional().default(""),
           surface: hexColorSchema.optional().default(""),
           text: hexColorSchema.optional().default(""),
           muted: hexColorSchema.optional().default(""),
           accent: hexColorSchema.optional().default(""),
+          border: hexColorSchema.optional().default(""),
           danger: hexColorSchema.optional().default(""),
         })
         .optional()
         .default({
           brand: "",
+          on_brand: "",
           primary: "",
           background: "",
           surface: "",
           text: "",
           muted: "",
           accent: "",
+          border: "",
           danger: "",
         }),
       fonts: z
         .object({
           display: z.string().trim().optional().default("system-ui"),
           body: z.string().trim().optional().default("system-ui"),
+          display_file: z.string().trim().optional().default(""),
+          body_file: z.string().trim().optional().default(""),
         })
         .optional()
-        .default({ display: "system-ui", body: "system-ui" }),
+        .default({ display: "system-ui", body: "system-ui", display_file: "", body_file: "" }),
       logo_path: z.string().trim().optional().default(""),
       logo_type: z.enum(LOGO_TYPES).optional().default("icon"),
     }),
@@ -309,6 +317,108 @@ export function collectCopyLengthWarnings(tagline: string, oneLiner: string): st
   return warnings;
 }
 
+export function collectColorContrastWarnings(
+  colors: ProductConfig["brand"]["colors"],
+): string[] {
+  const warnings: string[] = [];
+  const bg = colors.background?.trim() || "";
+  const text = colors.text?.trim() || colors.primary?.trim() || "";
+  const muted = colors.muted?.trim() || "";
+  const brand = colors.brand?.trim() || "";
+  const onBrand = colors.on_brand?.trim() || "";
+
+  if (bg && text) {
+    const ratio = contrastRatio(text, bg);
+    if (ratio !== null && ratio < 4.5) {
+      warnings.push(
+        `Low WCAG contrast (${ratio.toFixed(2)}:1, AA requires >= 4.5:1) between brand.colors.text (${text}) and brand.colors.background (${bg}).`,
+      );
+    }
+  }
+
+  if (bg && muted) {
+    const ratio = contrastRatio(muted, bg);
+    if (ratio !== null && ratio < 3.0) {
+      warnings.push(
+        `Low contrast (${ratio.toFixed(2)}:1, recommended >= 3.0:1) between brand.colors.muted (${muted}) and brand.colors.background (${bg}).`,
+      );
+    }
+  }
+
+  if (bg && brand) {
+    const ratio = contrastRatio(brand, bg);
+    if (ratio !== null && ratio < 1.5 && !colors.border?.trim()) {
+      warnings.push(
+        `Light/low-contrast brand accent (${ratio.toFixed(2)}:1) between brand.colors.brand (${brand}) and brand.colors.background (${bg}). Consider setting brand.colors.border (and brand.colors.on_brand) for crisper UI outlines.`,
+      );
+    }
+  }
+
+  if (brand && onBrand) {
+    const ratio = contrastRatio(onBrand, brand);
+    if (ratio !== null && ratio < 4.5) {
+      warnings.push(
+        `Low WCAG contrast (${ratio.toFixed(2)}:1, AA requires >= 4.5:1) between brand.colors.on_brand (${onBrand}) and brand.colors.brand (${brand}).`,
+      );
+    }
+  }
+
+  return warnings;
+}
+
+export function collectAvoidWordWarnings(config: ProductConfig): string[] {
+  const warnings: string[] = [];
+  const avoidWords = config.brand.avoid_words;
+  if (avoidWords.length === 0) return warnings;
+
+  const fields: Array<{ name: string; value: string }> = [
+    { name: "product.tagline", value: config.product.tagline },
+    { name: "product.one_liner", value: config.product.one_liner },
+    { name: "product.description", value: config.product.description },
+  ];
+
+  for (const word of avoidWords) {
+    const needle = word.trim().toLowerCase();
+    if (!needle) continue;
+    for (const field of fields) {
+      if (field.value.toLowerCase().includes(needle)) {
+        warnings.push(
+          `${field.name} contains avoid_word '${word}' listed in brand.avoid_words.`,
+        );
+      }
+    }
+  }
+  return warnings;
+}
+
+async function checkConfigRelativeAssetWarning(
+  fieldName: string,
+  assetPath: string,
+  configDir: string,
+): Promise<string | null> {
+  const trimmed = assetPath.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes("\0") || path.isAbsolute(trimmed)) {
+    return `${fieldName} ('${trimmed}') must be a relative path inside the product.yaml directory.`;
+  }
+  const resolvedBase = path.resolve(configDir);
+  const candidate = path.resolve(resolvedBase, trimmed);
+  if (!candidate.startsWith(resolvedBase + path.sep)) {
+    return `${fieldName} ('${trimmed}') escapes the product.yaml directory.`;
+  }
+  try {
+    await access(candidate);
+  } catch {
+    return `${fieldName} ('${trimmed}') does not exist relative to '${resolvedBase}'.`;
+  }
+  const realBase = await realpath(resolvedBase).catch(() => resolvedBase);
+  const realCandidate = await realpath(candidate).catch(() => candidate);
+  if (!realCandidate.startsWith(realBase + path.sep)) {
+    return `${fieldName} ('${trimmed}') symlink escapes the product.yaml directory.`;
+  }
+  return null;
+}
+
 export function validateProductYamlString(rawYaml: string): ProductConfigValidationResult {
   const errors: string[] = [];
 
@@ -347,15 +457,34 @@ export function validateProductYamlString(rawYaml: string): ProductConfigValidat
     return { ok: false, errors, warnings: [] };
   }
 
-  const warnings = collectCopyLengthWarnings(
-    schemaResult.data.product.tagline,
-    schemaResult.data.product.one_liner,
-  );
+  const warnings = [
+    ...collectCopyLengthWarnings(
+      schemaResult.data.product.tagline,
+      schemaResult.data.product.one_liner,
+    ),
+    ...collectColorContrastWarnings(schemaResult.data.brand.colors),
+    ...collectAvoidWordWarnings(schemaResult.data),
+  ];
 
   return { ok: true, config: schemaResult.data, errors: [], warnings };
 }
 
 export async function loadProductConfig(filePath: string): Promise<ProductConfigValidationResult> {
   const raw = await readFile(filePath, "utf8");
-  return validateProductYamlString(raw);
+  const result = validateProductYamlString(raw);
+  if (result.ok && result.config) {
+    const configDir = path.dirname(path.resolve(filePath));
+    const assetChecks = [
+      ["brand.logo_path", result.config.brand.logo_path],
+      ["brand.fonts.display_file", result.config.brand.fonts.display_file],
+      ["brand.fonts.body_file", result.config.brand.fonts.body_file],
+    ] as const;
+    for (const [fieldName, assetPath] of assetChecks) {
+      const warn = await checkConfigRelativeAssetWarning(fieldName, assetPath, configDir);
+      if (warn) {
+        result.warnings.push(warn);
+      }
+    }
+  }
+  return result;
 }

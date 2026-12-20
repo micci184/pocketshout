@@ -68,8 +68,8 @@ pnpm build
 pnpm validate:configs
 pnpm validate:skills
 
-# 3. プロダクト設定テンプレートを自分のプロジェクトへコピーして編集
-cp templates/product.example.yaml /path/to/your-project/product.yaml
+# 3. 自分のプロジェクトに product.yaml テンプレートを生成して編集
+pnpm exec tsx src/cli.ts init --out /path/to/your-project/product.yaml
 ```
 
 ### ローカルで画像・デモ動画を生成する

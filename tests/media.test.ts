@@ -40,6 +40,8 @@ import {
   assertSameOriginPath,
   buildScreenshotTargets,
   captureScreenshots,
+  formatNavigationError,
+  resolvePageWaitUntil,
   resolveSafeOutputFile,
 } from "../src/visual/screenshot.js";
 
@@ -507,6 +509,85 @@ steps:
         screenshotPaths: [dummyPng, dummyPng, dummyPng, dummyPng],
       }),
     ).rejects.toThrow(/At most 3 screenshots/);
+  });
+
+  it("formats helpful navigation errors and validates --wait-until options", () => {
+    expect(resolvePageWaitUntil(undefined)).toBe("load");
+    expect(resolvePageWaitUntil("domcontentloaded")).toBe("domcontentloaded");
+    expect(resolvePageWaitUntil("networkidle")).toBe("networkidle");
+    expect(() => resolvePageWaitUntil("invalid")).toThrow(/Invalid --wait-until/);
+
+    const refused = formatNavigationError(
+      new Error("page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:5173/"),
+      "http://localhost:5173/",
+      "load",
+    );
+    expect(refused.message).toContain("connection refused");
+    expect(refused.message).toContain("--url");
+
+    const idleTimeout = formatNavigationError(
+      new Error("page.goto: Timeout 30000ms exceeded."),
+      "http://localhost:5173/",
+      "networkidle",
+    );
+    expect(idleTimeout.message).toContain("WebSockets");
+    expect(idleTimeout.message).toContain("--wait-until load");
+  });
+
+  it("embeds local @font-face files safely and applies explicit border/on_brand tokens", async () => {
+    const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+    const cfg = await loadProductConfig(cfgPath);
+    expect(cfg.ok && cfg.config).toBeTruthy();
+
+    const tmp = await makeTempDir();
+    const dummyFont = path.join(tmp, "brand.woff2");
+    await writeFile(dummyFont, Buffer.from("wOF2dummyfontbytes"));
+
+    const configWithTokens = {
+      ...cfg.config!,
+      brand: {
+        ...cfg.config!.brand,
+        colors: {
+          ...cfg.config!.brand.colors,
+          border: "#77776F",
+          on_brand: "#10140E",
+        },
+        fonts: {
+          ...cfg.config!.brand.fonts,
+          display_file: "brand.woff2",
+          body_file: "",
+        },
+      },
+    };
+
+    const card = await buildVisualCardHtml({
+      config: configWithTokens,
+      configDir: tmp,
+      template: "ogp",
+    });
+    expect(card.html).toContain("--border: #77776F;");
+    expect(card.html).toContain("--on-brand: #10140E;");
+    expect(card.html).toContain('@font-face { font-family: "Nunito";');
+    expect(card.html).toContain("data:font/woff2;base64,");
+    expect(card.expectedLocalFonts).toEqual([]);
+
+    const promo = await buildPromoMotionHtml({
+      config: configWithTokens,
+      configDir: tmp,
+    });
+    expect(promo.html).toContain("--border: #77776F;");
+    expect(promo.html).toContain("data:font/woff2;base64,");
+
+    const escapingConfig = {
+      ...configWithTokens,
+      brand: {
+        ...configWithTokens.brand,
+        fonts: { ...configWithTokens.brand.fonts, display_file: "../escape.woff2" },
+      },
+    };
+    await expect(
+      buildVisualCardHtml({ config: escapingConfig, configDir: tmp, template: "ogp" }),
+    ).rejects.toThrow(/escapes product\.yaml directory/);
   });
 });
 
@@ -1052,6 +1133,44 @@ steps:
       );
       const leaked = afterTmp.filter((d) => !beforeTmp.has(d));
       expect(leaked).toEqual([]);
+    },
+  );
+
+  it.skipIf(!isCI && !chromiumPath)(
+    "warns when a configured non-generic custom font is missing locally during offline OGP render",
+    async () => {
+      if (isCI) {
+        expect(chromiumPath, "Chromium binary must be installed in CI").toBeTruthy();
+      }
+
+      const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+      const cfg = await loadProductConfig(cfgPath);
+      expect(cfg.ok && cfg.config).toBeTruthy();
+
+      const tmp = await makeTempDir();
+      const missingFontConfig = {
+        ...cfg.config!,
+        brand: {
+          ...cfg.config!.brand,
+          fonts: {
+            ...cfg.config!.brand.fonts,
+            display: '"NonExistentBrandFont999", system-ui, sans-serif',
+            display_file: "",
+          },
+        },
+      };
+
+      const rendered = await generateVisualCard({
+        config: missingFontConfig,
+        configDir: path.dirname(cfgPath),
+        template: "ogp",
+        outFile: path.join(tmp, "ogp-missing-font.png"),
+      });
+
+      expect(
+        rendered.warnings.some((w) => w.includes("NonExistentBrandFont999")),
+        `Expected missing font warning, got: ${JSON.stringify(rendered.warnings)}`,
+      ).toBe(true);
     },
   );
 });

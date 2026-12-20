@@ -20,6 +20,58 @@ export const VIEWPORT_PRESETS = {
 
 export type ViewportPresetName = keyof typeof VIEWPORT_PRESETS | "all";
 
+export const PAGE_WAIT_UNTIL_OPTIONS = ["load", "domcontentloaded", "networkidle"] as const;
+export type PageWaitUntil = (typeof PAGE_WAIT_UNTIL_OPTIONS)[number];
+
+export function resolvePageWaitUntil(value: string | undefined): PageWaitUntil {
+  const chosen = (value ?? "load").trim();
+  if ((PAGE_WAIT_UNTIL_OPTIONS as readonly string[]).includes(chosen)) {
+    return chosen as PageWaitUntil;
+  }
+  throw new Error(
+    `Invalid --wait-until '${value}'. Supported: ${PAGE_WAIT_UNTIL_OPTIONS.join(", ")}.`,
+  );
+}
+
+export function formatNavigationError(
+  err: unknown,
+  url: string,
+  waitUntil: PageWaitUntil,
+): Error {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/ERR_CONNECTION_REFUSED/i.test(message)) {
+    return new Error(
+      `Could not connect to '${url}' (connection refused). Make sure your local app server is running, or pass --url with a reachable http(s) URL.`,
+      { cause: err },
+    );
+  }
+  if (/ERR_NAME_NOT_RESOLVED/i.test(message)) {
+    return new Error(
+      `Could not resolve host for '${url}'. Check the hostname or pass --url with a reachable http(s) URL.`,
+      { cause: err },
+    );
+  }
+  if (/ERR_CONNECTION_TIMED_OUT|ERR_ADDRESS_UNREACHABLE/i.test(message)) {
+    return new Error(
+      `Could not reach '${url}' (network unreachable or timed out). Verify the server is accessible or pass a different --url.`,
+      { cause: err },
+    );
+  }
+  if (/Timeout|exceeded/i.test(message)) {
+    if (waitUntil === "networkidle") {
+      return new Error(
+        `Timed out waiting for '${url}' to reach 'networkidle' (apps with WebSockets, SSE, or polling may never become network-idle). Retry with --wait-until load or --wait-until domcontentloaded.`,
+        { cause: err },
+      );
+    }
+    return new Error(
+      `Timed out loading '${url}' (waitUntil='${waitUntil}'). Verify the server responds promptly, or try --wait-until domcontentloaded.`,
+      { cause: err },
+    );
+  }
+  return err instanceof Error ? err : new Error(message);
+}
+
 export function assertSafeHttpUrl(rawUrl: string): URL {
   const parsed = new URL(rawUrl);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -111,7 +163,9 @@ export async function captureScreenshots(options: {
   targets: ScreenshotTarget[];
   outDir: string;
   reducedMotion?: boolean;
+  waitUntil?: PageWaitUntil;
 }): Promise<string[]> {
+  const waitUntil = resolvePageWaitUntil(options.waitUntil);
   const resolvedOutDir = path.resolve(options.outDir);
   await mkdir(resolvedOutDir, { recursive: true });
 
@@ -129,7 +183,11 @@ export async function captureScreenshots(options: {
       });
       try {
         const page = await context.newPage();
-        await page.goto(target.url, { waitUntil: "networkidle", timeout: 30_000 });
+        try {
+          await page.goto(target.url, { waitUntil, timeout: 30_000 });
+        } catch (err) {
+          throw formatNavigationError(err, target.url, waitUntil);
+        }
         if (target.waitMs && target.waitMs > 0) {
           await page.waitForTimeout(target.waitMs);
         }

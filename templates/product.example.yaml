@@ -61,15 +61,22 @@ brand:
     - "10x"
   colors:
     brand: "#2563EB"
+    # Optional explicit text color on top of `brand` (auto-calculated from WCAG luminance when empty)
+    on_brand: ""
     primary: "#111827"
     background: "#FFFFFF"
     surface: "#F9FAFB"
     text: "#111827"
     muted: "#6B7280"
     accent: "#E5E7EB"
+    # Optional explicit card/divider border color (helpful when `brand` or `accent` is very light)
+    border: ""
   fonts:
     display: "system-ui"
     body: "system-ui"
+    # Optional relative local font files (.woff2/.woff/.ttf/.otf) embedded offline via @font-face
+    display_file: ""
+    body_file: ""
   logo_path: ""
   # Allowed values: icon | wordmark (wordmark suppresses adjacent text product name on visual cards)
   logo_type: "icon"
