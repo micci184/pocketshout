@@ -43,6 +43,7 @@ An open-source, AI-powered marketing toolkit for indie makers and developers.
    - `pocketshout screenshot` — Playwright UI screenshots (desktop / mobile / wide / custom config specs)
    - `pocketshout ogp` — Playwright `HTML/CSS/SVG -> PNG` OGP (`1200x630`), social square (`1080x1080`), and release card (`1200x675`) generator (`templates/visual/`) with screenshot/no-screenshot layouts, wordmark logo handling (`brand.logo_type` / `--hide-product-name`), and multilingual/CJK overrides (`--lang`, `--one-liner`, `--footer`)
    - `pocketshout demo` — Playwright browser recording (default smooth scroll or declarative `--steps <yaml|json>` interactive flows) + external `ffmpeg` MP4 (`H.264`/`yuv420p`) & 2-pass palette-optimized GIF conversion
+   - `pocketshout promo` — 100% MIT animated promo GIF & MP4 generator (landscape 16:9, square 1:1, and mobile vertical 9:16 portrait with browser/phone-framed optional real screenshots, kinetic title, staggered feature cards, and high-contrast outro) from `product.yaml` via Playwright + external `ffmpeg`
    - Opt-in Remotion starter template (`templates/remotion-opt-in/`) with explicit Remotion License v5.0 notice
 5. **Multi-agent installation guides & automated tests**: [`docs/installation.md`](docs/installation.md) · [`docs/installation.ja.md`](docs/installation.ja.md)
 
@@ -90,6 +91,9 @@ pnpm exec tsx src/cli.ts ogp \
 # Record a product walkthrough (default scroll or interactive --steps YAML/JSON) and convert to MP4 + GIF (requires external ffmpeg)
 pnpm exec tsx src/cli.ts demo --config product.yaml --out marketing/assets/demo --duration 8 --format both
 pnpm exec tsx src/cli.ts demo --config product.yaml --steps demo-steps.yaml --out marketing/assets/demo --format both
+
+# Render an animated motion promo GIF + MP4 from product.yaml (optional real screenshots, --aspect landscape|square|portrait, --lang ja)
+pnpm exec tsx src/cli.ts promo --config product.yaml --out marketing/assets/promo --name promo --format both
 ```
 
 ---

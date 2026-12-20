@@ -123,7 +123,7 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
   ".svg": "image/svg+xml",
 };
 
-async function readImageAsDataUri(imagePath: string): Promise<string> {
+export async function readImageAsDataUri(imagePath: string): Promise<string> {
   const ext = path.extname(imagePath).toLowerCase();
   const mime = IMAGE_MIME_BY_EXT[ext];
   if (!mime) {

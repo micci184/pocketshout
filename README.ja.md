@@ -43,6 +43,7 @@
    - `pocketshout screenshot` — Playwright スクリーンショット撮影（desktop / mobile / wide / カスタム定義）
    - `pocketshout ogp` — Playwright `HTML/CSS/SVG -> PNG` による OGP（`1200x630`）・スクエア（`1080x1080`）・リリースカード（`1200x675`）生成（`templates/visual/`。スクショ有無に応じたレイアウト切替、ワードマーク対応 `brand.logo_type` / `--hide-product-name`、多言語・和文改行向け `--lang` / `--one-liner` / `--footer` 対応）
    - `pocketshout demo` — Playwright ブラウザ録画（既定スクロールまたは宣言的 `--steps <yaml|json>` インタラクティブ操作）＋外部 `ffmpeg` による MP4（`H.264`/`yuv420p`）＆ 2 パスパレット最適化 GIF 生成
+   - `pocketshout promo` — 100% MIT のアニメーション紹介 GIF / MP4 生成（横長 16:9・正方形 1:1・スマホ縦型 9:16 `portrait` に対応。タイトル演出・任意の実スクショ PC/スマホ枠ズーム・特徴カード順次表示・高コントラストアウトロを `product.yaml` から Playwright + 外部 `ffmpeg` で生成）
    - オプトイン Remotion テンプレート（`templates/remotion-opt-in/`・Remotion License v5.0 注意書き同梱）
 5. **マルチ AI エージェント導入ガイド & 自動テスト**: [`docs/installation.ja.md`](docs/installation.ja.md) · [`docs/installation.md`](docs/installation.md)
 
@@ -90,6 +91,9 @@ pnpm exec tsx src/cli.ts ogp \
 # ブラウザ操作を録画し、外部 ffmpeg で MP4 とパレット最適化 GIF に変換（既定スクロールまたは --steps YAML/JSON）
 pnpm exec tsx src/cli.ts demo --config product.yaml --out marketing/assets/demo --duration 8 --format both
 pnpm exec tsx src/cli.ts demo --config product.yaml --steps demo-steps.yaml --out marketing/assets/demo --format both
+
+# product.yaml（＋任意の実スクショ）からアニメーション紹介 GIF / MP4 を生成（--aspect landscape|square|portrait, --lang ja 対応）
+pnpm exec tsx src/cli.ts promo --config product.yaml --out marketing/assets/promo --name promo --format both
 ```
 
 ---
