@@ -2,6 +2,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { initProductConfig } from "./config/init.js";
 import { loadProductConfig } from "./config/schema.js";
 import {
   installSkills,
@@ -19,6 +20,7 @@ import { generateVisualCard, VISUAL_TEMPLATES, type VisualTemplateName } from ".
 import {
   buildScreenshotTargets,
   captureScreenshots,
+  resolvePageWaitUntil,
   type ViewportPresetName,
 } from "./visual/screenshot.js";
 
@@ -29,8 +31,13 @@ function printHelp(): void {
   console.log(`pocketshout — Small toolkit. Big voice.
 
 Usage:
+  pocketshout init [options]
+      Create a starter product.yaml in the current directory (or --out path).
+      --out <file>         Output config path (default: product.yaml)
+      --force              Overwrite an existing file at --out
+
   pocketshout validate <file.yaml> [more.yaml...]
-      Validate product.yaml config files with Zod schema and secret checks.
+      Validate product.yaml config files with Zod schema, secret checks, and WCAG contrast warnings.
 
   pocketshout validate-skills [skills-dir]
       Validate Agent Skills (agentskills.io compliance, flat 1-level layout, <=500 lines).
@@ -54,6 +61,7 @@ Usage:
       --url <url>          Target http(s) URL (overrides config)
       --out <dir>          Output directory (default: marketing/assets/screenshots)
       --preset <name>      desktop | mobile | wide | all
+      --wait-until <mode>  load | domcontentloaded | networkidle (default: load)
 
   pocketshout ogp [options]
       Render OGP / SNS share card PNG via Playwright HTML/CSS templates.
@@ -68,6 +76,8 @@ Usage:
       --hide-product-name  Hide adjacent text product name next to logo
       --screenshot <file>  Optional local PNG screenshot to embed
       --logo <file>        Optional local logo PNG/SVG to embed
+      --font-display-file  Optional local display font (.woff2/.woff/.ttf/.otf) to embed
+      --font-body-file     Optional local body font (.woff2/.woff/.ttf/.otf) to embed
 
   pocketshout demo [options]
       Record a local browser walkthrough and convert to MP4 & GIF via external ffmpeg.
@@ -78,6 +88,7 @@ Usage:
       --duration <sec>     Recording duration in seconds (default: 5; scroll mode)
       --format <fmt>       both | mp4 | gif (default: both)
       --steps <file>       Optional YAML/JSON declarative interaction steps file
+      --wait-until <mode>  load | domcontentloaded | networkidle (default: load)
       --no-scroll          Disable default vertical scroll animation
 
   pocketshout promo [options]
@@ -96,6 +107,8 @@ Usage:
       --feature <text>     Optional feature highlight override (repeatable, max 3)
       --screenshot <file>  Optional real screenshot PNG/JPEG/WebP (repeatable, max 3)
       --logo <file>        Optional local logo PNG/SVG to embed
+      --font-display-file  Optional local display font (.woff2/.woff/.ttf/.otf) to embed
+      --font-body-file     Optional local body font (.woff2/.woff/.ttf/.otf) to embed
       --hide-product-name  Hide adjacent text product name next to logo
 `);
 }
@@ -117,6 +130,27 @@ function parseAgents(raw: string): SupportedAgent[] {
     throw new Error("At least one agent must be specified via --agents");
   }
   return agents;
+}
+
+async function runInit(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      out: { type: "string", default: "product.yaml" },
+      force: { type: "boolean", default: false },
+    },
+  });
+
+  const result = await initProductConfig({
+    outFile: values.out,
+    force: values.force,
+  });
+
+  console.log(
+    `${result.overwritten ? "Overwrote" : "Created"} ${result.outFile}`,
+  );
+  console.log("Next step: edit product.yaml and run 'pocketshout validate product.yaml'.");
+  return 0;
 }
 
 async function runValidate(args: string[]): Promise<number> {
@@ -214,6 +248,7 @@ async function runScreenshot(args: string[]): Promise<number> {
       url: { type: "string" },
       out: { type: "string", default: "marketing/assets/screenshots" },
       preset: { type: "string" },
+      "wait-until": { type: "string", default: "load" },
       "reduced-motion": { type: "boolean", default: false },
     },
   });
@@ -233,6 +268,8 @@ async function runScreenshot(args: string[]): Promise<number> {
     throw new Error(`Invalid --preset '${preset}'. Use desktop, mobile, wide, or all.`);
   }
 
+  const waitUntil = resolvePageWaitUntil(values["wait-until"]);
+
   const targets = buildScreenshotTargets({
     config,
     url: values.url,
@@ -242,6 +279,7 @@ async function runScreenshot(args: string[]): Promise<number> {
     targets,
     outDir: values.out ?? "marketing/assets/screenshots",
     reducedMotion: values["reduced-motion"],
+    waitUntil,
   });
 
   for (const file of written) {
@@ -265,6 +303,8 @@ async function runOgp(args: string[]): Promise<number> {
       "hide-product-name": { type: "boolean", default: false },
       screenshot: { type: "string" },
       logo: { type: "string" },
+      "font-display-file": { type: "string" },
+      "font-body-file": { type: "string" },
     },
   });
 
@@ -299,6 +339,8 @@ async function runOgp(args: string[]): Promise<number> {
     hideProductName: values["hide-product-name"],
     screenshotPath: values.screenshot,
     logoPath: values.logo,
+    fontDisplayFile: values["font-display-file"],
+    fontBodyFile: values["font-body-file"],
   });
 
   console.log(`Generated ${rendered.width}x${rendered.height} PNG: ${rendered.outFile}`);
@@ -319,6 +361,7 @@ async function runDemo(args: string[]): Promise<number> {
       duration: { type: "string" },
       format: { type: "string", default: "both" },
       steps: { type: "string" },
+      "wait-until": { type: "string", default: "load" },
       "no-scroll": { type: "boolean", default: false },
     },
   });
@@ -348,6 +391,8 @@ async function runDemo(args: string[]): Promise<number> {
     durationSec = 5;
   }
 
+  const waitUntil = resolvePageWaitUntil(values["wait-until"]);
+
   const result = await recordProductDemo({
     config,
     url: values.url,
@@ -357,6 +402,7 @@ async function runDemo(args: string[]): Promise<number> {
     format,
     scrollDemo: values["no-scroll"] ? false : undefined,
     stepsPath: values.steps,
+    waitUntil,
   });
 
   console.log(`Captured ${result.frameCount} demo frames.`);
@@ -387,6 +433,8 @@ async function runPromo(args: string[]): Promise<number> {
       feature: { type: "string", multiple: true },
       screenshot: { type: "string", multiple: true },
       logo: { type: "string" },
+      "font-display-file": { type: "string" },
+      "font-body-file": { type: "string" },
       "hide-product-name": { type: "boolean", default: false },
     },
   });
@@ -434,6 +482,8 @@ async function runPromo(args: string[]): Promise<number> {
     features: values.feature,
     screenshotPaths: values.screenshot,
     logoPath: values.logo,
+    fontDisplayFile: values["font-display-file"],
+    fontBodyFile: values["font-body-file"],
     hideProductName: values["hide-product-name"],
   });
 
@@ -460,6 +510,9 @@ async function main(): Promise<void> {
   let exitCode = 0;
   try {
     switch (command) {
+      case "init":
+        exitCode = await runInit(rest);
+        break;
       case "validate":
         exitCode = await runValidate(rest);
         break;

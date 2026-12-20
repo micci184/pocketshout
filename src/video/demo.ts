@@ -9,7 +9,12 @@ import {
   type ProductConfig,
 } from "../config/schema.js";
 import { launchBrowser } from "../visual/browser.js";
-import { assertSafeHttpUrl } from "../visual/screenshot.js";
+import {
+  assertSafeHttpUrl,
+  formatNavigationError,
+  resolvePageWaitUntil,
+  type PageWaitUntil,
+} from "../visual/screenshot.js";
 import {
   checkFfmpeg,
   encodeFramesToGif,
@@ -250,6 +255,7 @@ export interface RecordDemoOptions {
   scrollDemo?: boolean;
   stepsPath?: string;
   steps?: DemoStep[];
+  waitUntil?: PageWaitUntil;
 }
 
 export interface RecordDemoResult {
@@ -311,6 +317,7 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
   const fps = Math.max(4, Math.min(20, Math.round(options.fps ?? 10)));
   const baseName = (options.baseName ?? "demo").replace(/[^a-zA-Z0-9_-]/g, "") || "demo";
   const format = options.format ?? "both";
+  const waitUntil = resolvePageWaitUntil(options.waitUntil);
 
   const warnings: string[] = [];
   let stepsConfig: DemoStepsConfig | undefined;
@@ -435,7 +442,11 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
           }
         };
 
-        await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 30_000 });
+        try {
+          await page.goto(targetUrl, { waitUntil, timeout: 30_000 });
+        } catch (err) {
+          throw formatNavigationError(err, targetUrl, waitUntil);
+        }
         await assertSameOrigin();
 
         const captureFrame = async (): Promise<boolean> => {
@@ -555,6 +566,10 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
             await captureFrame();
           }
         } else {
+          if (waitUntil !== "networkidle") {
+            await page.waitForTimeout(250);
+            await assertSameOrigin();
+          }
           const totalFrames = Math.max(8, Math.min(MAX_TOTAL_DEMO_FRAMES, Math.round(durationSec * fps)));
           const maxScrollY = await page.evaluate(() =>
             Math.max(0, Math.min(640, document.documentElement.scrollHeight - window.innerHeight)),

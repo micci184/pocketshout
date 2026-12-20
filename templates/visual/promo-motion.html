@@ -5,6 +5,7 @@
     <meta name="viewport" content="width={{WIDTH}}, initial-scale=1.0" />
     <title>{{PRODUCT_NAME}} — Promo</title>
     <style>
+      {{FONT_FACE_CSS}}
       :root {
         --brand: {{COLOR_BRAND}};
         --on-brand: {{COLOR_ON_BRAND}};
@@ -15,6 +16,7 @@
         --text: {{COLOR_TEXT}};
         --muted: {{COLOR_MUTED}};
         --accent: {{COLOR_ACCENT}};
+        --border: {{COLOR_BORDER}};
         --font-display: {{FONT_DISPLAY}};
         --font-body: {{FONT_BODY}};
       }
@@ -157,7 +159,7 @@
         padding: 7px 16px;
         border-radius: 999px;
         background: var(--accent);
-        border: 1.5px solid color-mix(in srgb, var(--primary) 16%, transparent);
+        border: 1.5px solid var(--border);
         color: var(--primary);
         font-size: 14px;
         font-weight: 700;
@@ -467,7 +469,7 @@
         padding: 24px 28px;
         border-radius: 20px;
         background: color-mix(in srgb, var(--primary) 3%, var(--surface));
-        border: 2px solid color-mix(in srgb, var(--primary) 16%, var(--accent));
+        border: 2px solid var(--border);
         box-shadow: 0 10px 28px rgba(0, 0, 0, 0.04);
         will-change: transform, opacity;
       }

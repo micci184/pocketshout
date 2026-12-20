@@ -68,8 +68,8 @@ pnpm build
 pnpm validate:configs
 pnpm validate:skills
 
-# 3. Copy the product config template into your project and edit it
-cp templates/product.example.yaml /path/to/your-project/product.yaml
+# 3. Create a starter product.yaml in your project and edit it
+pnpm exec tsx src/cli.ts init --out /path/to/your-project/product.yaml
 ```
 
 ### Generate local visual & demo assets

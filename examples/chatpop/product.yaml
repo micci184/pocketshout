@@ -71,12 +71,14 @@ brand:
     - "revolutionary"
   colors:
     brand: "#DDFC55"
+    on_brand: "#20251D"
     primary: "#20251D"
     background: "#FAFAF2"
     surface: "#FAFAF2"
     text: "#20251D"
     muted: "#595950"
     accent: "#EAEAE5"
+    border: "#77776F"
     danger: "#A51E35"
   fonts:
     display: '"Nunito", system-ui, sans-serif'
