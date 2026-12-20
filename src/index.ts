@@ -109,3 +109,17 @@ export {
   type RecordDemoOptions,
   type RecordDemoResult,
 } from "./video/demo.js";
+
+export {
+  MAX_PROMO_FEATURES,
+  MAX_PROMO_FPS,
+  MAX_PROMO_SCREENSHOTS,
+  MIN_PROMO_FPS,
+  PROMO_ASPECTS,
+  buildPromoMotionHtml,
+  generatePromoVideo,
+  pickContrastingTextColor,
+  type GeneratePromoOptions,
+  type GeneratePromoResult,
+  type PromoAspect,
+} from "./video/promo.js";

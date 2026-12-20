@@ -86,6 +86,21 @@ npx pocketshout demo \
   - `marketing/assets/demo/product-demo.gif` (2-pass palette-optimized GIF for GitHub README)
 - If `ffmpeg` is not installed locally, `pocketshout demo` preserves the captured PNG frames under `marketing/assets/demo/product-demo-frames/` and prints OS-specific install commands (`brew install ffmpeg`, `sudo apt install -y ffmpeg`, `winget install Gyan.FFmpeg`).
 
+### 2b. Animated Promo GIF / MP4 Without Running the App (`pocketshout promo` — 100% OSS)
+
+Generate a sleek motion-graphics intro GIF & MP4 directly from `product.yaml` (kinetic title, optional macOS-framed real screenshot showcase, staggered feature cards, and high-contrast outro) using Playwright + external `ffmpeg` with zero proprietary license restrictions:
+
+```bash
+npx pocketshout promo \
+  --config product.yaml \
+  --out marketing/assets/promo \
+  --name promo \
+  --aspect landscape \
+  --format both
+```
+
+- Optional overrides: `--aspect landscape|square`, `--fps 8..20`, `--lang ja`, `--headline`, `--one-liner`, `--badge`, `--footer`, repeatable `--feature` (max 3), repeatable `--screenshot` (max 3 real UI screenshots), `--logo`, `--hide-product-name`.
+
 ### 3. Optional: Motion Title / Feature Demo via Opt-In Remotion Template
 Only when the user explicitly opts in and confirms Remotion License v5.0 eligibility:
 1. Review `templates/remotion-opt-in/README.md`.

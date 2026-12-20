@@ -11,6 +11,11 @@ import {
   validateDemoStepsString,
 } from "../src/video/demo.js";
 import {
+  buildPromoMotionHtml,
+  generatePromoVideo,
+  pickContrastingTextColor,
+} from "../src/video/promo.js";
+import {
   buildGifEncodeArgs,
   buildGifPaletteArgs,
   buildMp4Args,
@@ -428,6 +433,68 @@ steps:
     );
     expect(passwordWarn.ok).toBe(true);
     expect(passwordWarn.warnings.some((w) => w.includes("sensitive-looking field"))).toBe(true);
+  });
+
+  it("builds safe promo motion HTML with auto-contrast, escaping, wordmark/CJK support, and screenshot bounds", async () => {
+    expect(pickContrastingTextColor("#DDFC55")).toBe("#111827");
+    expect(pickContrastingTextColor("#2563EB")).toBe("#FFFFFF");
+    expect(pickContrastingTextColor("#20251D")).toBe("#FFFFFF");
+
+    const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+    const cfg = await loadProductConfig(cfgPath);
+    expect(cfg.ok && cfg.config).toBeTruthy();
+
+    const noShot = await buildPromoMotionHtml({
+      config: cfg.config!,
+      configDir: path.dirname(cfgPath),
+      aspect: "landscape",
+      lang: "ja",
+      headline: "知らない誰かと、ちょっとだけ。",
+      oneLiner: "<b>Cloudflare Workers</b> で動く匿名 1:1 チャット",
+      footer: 'github.com/micci184/chatpop <script>alert(1)</script>',
+      features: ["特徴A <img onerror=x>", "特徴B", "特徴C"],
+      hideProductName: true,
+    });
+
+    expect(noShot.width).toBe(1200);
+    expect(noShot.height).toBe(675);
+    expect(noShot.durationMs).toBe(8_000);
+    expect(noShot.html).toContain('<html lang="ja">');
+    expect(noShot.html).toContain('data-has-screenshots="false"');
+    expect(noShot.html).not.toContain('<span class="product-name">');
+    expect(noShot.html).toContain("&lt;b&gt;Cloudflare Workers&lt;/b&gt;");
+    expect(noShot.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(noShot.html).toContain("特徴A &lt;img onerror=x&gt;");
+    expect(noShot.html).not.toContain("<script>alert(1)</script>");
+
+    const tmp = await makeTempDir();
+    const dummyPng = path.join(tmp, "ui.png");
+    await writeFile(
+      dummyPng,
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    );
+
+    const withShot = await buildPromoMotionHtml({
+      config: cfg.config!,
+      configDir: path.dirname(cfgPath),
+      aspect: "square",
+      screenshotPaths: [dummyPng],
+    });
+    expect(withShot.width).toBe(960);
+    expect(withShot.height).toBe(960);
+    expect(withShot.durationMs).toBe(10_500);
+    expect(withShot.html).toContain('data-has-screenshots="true"');
+    expect(withShot.html).toContain("data:image/png;base64,");
+
+    await expect(
+      buildPromoMotionHtml({
+        config: cfg.config!,
+        screenshotPaths: [dummyPng, dummyPng, dummyPng, dummyPng],
+      }),
+    ).rejects.toThrow(/At most 3 screenshots/);
   });
 });
 
@@ -928,6 +995,51 @@ steps:
       } finally {
         await browser.close();
       }
+    },
+  );
+
+  it.skipIf(!isCI && (!chromiumPath || !ffmpegStatus.available))(
+    "renders an animated promo MP4 and palette-optimized GIF via Playwright + external ffmpeg",
+    async () => {
+      if (isCI) {
+        expect(chromiumPath, "Chromium binary must be installed in CI").toBeTruthy();
+        expect(ffmpegStatus.available, "External ffmpeg CLI must be installed in CI").toBe(true);
+      }
+
+      const cfgPath = path.join(REPO_ROOT, "examples/chatpop/product.yaml");
+      const cfg = await loadProductConfig(cfgPath);
+      expect(cfg.ok && cfg.config).toBeTruthy();
+
+      const tmp = await makeTempDir();
+      const beforeTmp = new Set(
+        (await readdir(os.tmpdir())).filter((e) => e.startsWith("pocketshout-promo-frames-")),
+      );
+
+      const res = await generatePromoVideo({
+        config: cfg.config!,
+        configDir: path.dirname(cfgPath),
+        outDir: path.join(tmp, "promo"),
+        baseName: "smoke-promo",
+        aspect: "landscape",
+        format: "both",
+        fps: 8,
+      });
+
+      expect(res.ffmpegAvailable).toBe(true);
+      expect(res.frameCount).toBe(64);
+      expect(res.mp4Path).toBeTruthy();
+      expect(res.gifPath).toBeTruthy();
+      expect((await stat(res.mp4Path!)).size).toBeGreaterThan(2000);
+      expect((await stat(res.gifPath!)).size).toBeGreaterThan(2000);
+
+      const gifHeader = (await readFile(res.gifPath!)).subarray(0, 6).toString("ascii");
+      expect(gifHeader).toMatch(/^GIF8[79]a$/);
+
+      const afterTmp = (await readdir(os.tmpdir())).filter((e) =>
+        e.startsWith("pocketshout-promo-frames-"),
+      );
+      const leaked = afterTmp.filter((d) => !beforeTmp.has(d));
+      expect(leaked).toEqual([]);
     },
   );
 });

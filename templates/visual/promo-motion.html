@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, initial-scale=1.0" />
+    <title>{{PRODUCT_NAME}} — Promo</title>
+    <style>
+      :root {
+        --brand: {{COLOR_BRAND}};
+        --on-brand: {{COLOR_ON_BRAND}};
+        --primary: {{COLOR_PRIMARY}};
+        --on-primary: {{COLOR_ON_PRIMARY}};
+        --bg: {{COLOR_BACKGROUND}};
+        --surface: {{COLOR_SURFACE}};
+        --text: {{COLOR_TEXT}};
+        --muted: {{COLOR_MUTED}};
+        --accent: {{COLOR_ACCENT}};
+        --font-display: {{FONT_DISPLAY}};
+        --font-body: {{FONT_BODY}};
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-body);
+        position: relative;
+      }
+
+      .ambient-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
+
+      .dot-grid {
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(
+          color-mix(in srgb, var(--primary) 14%, transparent) 1.25px,
+          transparent 1.25px
+        );
+        background-size: 28px 28px;
+        opacity: 0.45;
+      }
+
+      .orb {
+        position: absolute;
+        border-radius: 999px;
+        will-change: transform;
+      }
+
+      .orb--one {
+        width: 480px;
+        height: 480px;
+        top: -150px;
+        right: -100px;
+        background: radial-gradient(
+          circle,
+          color-mix(in srgb, var(--brand) 38%, transparent) 0%,
+          transparent 70%
+        );
+      }
+
+      .orb--two {
+        width: 420px;
+        height: 420px;
+        bottom: -160px;
+        left: -120px;
+        background: radial-gradient(
+          circle,
+          color-mix(in srgb, var(--accent) 85%, transparent) 0%,
+          transparent 70%
+        );
+      }
+
+      .top-bar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 8px;
+        background: var(--brand);
+        z-index: 30;
+      }
+
+      .chrome-header {
+        position: absolute;
+        top: 44px;
+        left: 64px;
+        right: 64px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        z-index: 20;
+        will-change: transform, opacity;
+      }
+
+      body.aspect-square .chrome-header {
+        top: 52px;
+        left: 56px;
+        right: 56px;
+      }
+
+      .brand-dot {
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        background: var(--brand);
+        border: 2px solid var(--primary);
+        flex-shrink: 0;
+      }
+
+      .brand-logo {
+        height: 36px;
+        width: auto;
+        max-width: 150px;
+        object-fit: contain;
+        display: block;
+      }
+
+      .brand-logo--wordmark {
+        height: 40px;
+        max-width: 240px;
+      }
+
+      .product-name {
+        font-family: var(--font-display);
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: var(--primary);
+      }
+
+      .badge {
+        margin-left: auto;
+        padding: 7px 16px;
+        border-radius: 999px;
+        background: var(--accent);
+        border: 1.5px solid color-mix(in srgb, var(--primary) 16%, transparent);
+        color: var(--primary);
+        font-size: 14px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .scene {
+        position: absolute;
+        inset: 0;
+        padding: 112px 64px 60px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        opacity: 0;
+        pointer-events: none;
+        will-change: transform, opacity;
+      }
+
+      body.aspect-square .scene {
+        padding: 124px 56px 64px;
+      }
+
+      /* Scene 1: Kinetic Hero */
+      .hero-inner {
+        max-width: 980px;
+      }
+
+      .hero-tagline {
+        font-family: var(--font-display);
+        font-size: 66px;
+        line-height: 1.1;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        color: var(--primary);
+        word-break: keep-all;
+        word-break: auto-phrase;
+        overflow-wrap: anywhere;
+        line-break: strict;
+        text-wrap: balance;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        overflow: hidden;
+        will-change: transform, opacity;
+      }
+
+      body.aspect-square .hero-tagline {
+        font-size: 60px;
+      }
+
+      :lang(ja) .hero-tagline,
+      :lang(zh) .hero-tagline,
+      :lang(ko) .hero-tagline,
+      :lang(ja) body.aspect-square .hero-tagline,
+      :lang(zh) body.aspect-square .hero-tagline,
+      :lang(ko) body.aspect-square .hero-tagline {
+        font-size: 56px;
+        line-height: 1.28;
+        letter-spacing: -0.01em;
+      }
+
+      .hero-accent-bar {
+        margin-top: 24px;
+        margin-bottom: 24px;
+        width: 112px;
+        height: 10px;
+        border-radius: 999px;
+        background: var(--brand);
+        border: 1.5px solid var(--primary);
+        transform-origin: left center;
+        will-change: transform;
+      }
+
+      .hero-one-liner {
+        font-size: 25px;
+        line-height: 1.5;
+        color: var(--muted);
+        max-width: 860px;
+        overflow-wrap: anywhere;
+        line-break: strict;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        overflow: hidden;
+        will-change: transform, opacity;
+      }
+
+      :lang(ja) .hero-one-liner,
+      :lang(zh) .hero-one-liner,
+      :lang(ko) .hero-one-liner {
+        font-size: 23px;
+        line-height: 1.65;
+        word-break: auto-phrase;
+      }
+
+      /* Scene 2 (optional): Browser-framed real screenshot showcase */
+      .scene-showcase {
+        align-items: center;
+        justify-content: center;
+      }
+
+      .browser-window {
+        width: 100%;
+        max-width: 980px;
+        height: 468px;
+        border-radius: 20px;
+        overflow: hidden;
+        border: 2px solid color-mix(in srgb, var(--primary) 22%, transparent);
+        background: var(--surface);
+        box-shadow:
+          0 28px 64px rgba(0, 0, 0, 0.14),
+          0 4px 16px rgba(0, 0, 0, 0.06);
+        display: flex;
+        flex-direction: column;
+        will-change: transform, opacity;
+      }
+
+      body.aspect-square .browser-window {
+        height: 620px;
+      }
+
+      .browser-chrome {
+        height: 40px;
+        flex-shrink: 0;
+        background: color-mix(in srgb, var(--primary) 6%, var(--surface));
+        border-bottom: 1.5px solid color-mix(in srgb, var(--primary) 12%, transparent);
+        padding: 0 18px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .win-dot {
+        width: 11px;
+        height: 11px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--primary) 24%, transparent);
+      }
+
+      .win-dot--brand {
+        background: var(--brand);
+        border: 1.5px solid var(--primary);
+      }
+
+      .browser-url {
+        margin-left: 14px;
+        padding: 3px 14px;
+        border-radius: 999px;
+        background: var(--bg);
+        border: 1px solid color-mix(in srgb, var(--primary) 14%, transparent);
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 520px;
+      }
+
+      .browser-url:empty {
+        display: none;
+      }
+
+      .browser-viewport {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+        overflow: hidden;
+        background: var(--bg);
+      }
+
+      .showcase-slide {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        will-change: transform, opacity;
+      }
+
+      .showcase-slide img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top center;
+        display: block;
+      }
+
+      /* Scene 3: Staggered Features */
+      .features-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        width: 100%;
+        max-width: 1020px;
+        margin: 0 auto;
+      }
+
+      body.aspect-square .features-stack {
+        gap: 26px;
+      }
+
+      .feature-card {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        padding: 24px 28px;
+        border-radius: 20px;
+        background: color-mix(in srgb, var(--primary) 3%, var(--surface));
+        border: 2px solid color-mix(in srgb, var(--primary) 16%, var(--accent));
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.04);
+        will-change: transform, opacity;
+      }
+
+      body.aspect-square .feature-card {
+        padding: 28px 30px;
+      }
+
+      .feature-num {
+        width: 48px;
+        height: 48px;
+        border-radius: 14px;
+        background: var(--brand);
+        color: var(--on-brand);
+        border: 2px solid var(--primary);
+        font-family: var(--font-display);
+        font-size: 20px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .feature-text {
+        font-size: 23px;
+        line-height: 1.42;
+        font-weight: 600;
+        color: var(--text);
+        overflow-wrap: anywhere;
+        line-break: strict;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+      }
+
+      :lang(ja) .feature-text,
+      :lang(zh) .feature-text,
+      :lang(ko) .feature-text {
+        font-size: 22px;
+        line-height: 1.58;
+        word-break: auto-phrase;
+      }
+
+      /* Final Scene: High-Contrast Inverted Outro */
+      .scene-outro {
+        background: var(--primary);
+        color: var(--on-primary);
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 64px;
+        z-index: 25;
+        clip-path: inset(100% 0 0 0);
+        opacity: 1;
+        will-change: clip-path;
+      }
+
+      .outro-inner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        max-width: 920px;
+      }
+
+      .outro-pill {
+        padding: 8px 22px;
+        border-radius: 999px;
+        background: var(--brand);
+        color: var(--on-brand);
+        font-size: 16px;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        margin-bottom: 24px;
+        will-change: transform, opacity;
+      }
+
+      .outro-name {
+        font-family: var(--font-display);
+        font-size: 74px;
+        line-height: 1.08;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        color: var(--on-primary);
+        margin-bottom: 18px;
+        will-change: transform, opacity;
+      }
+
+      .outro-tagline {
+        font-size: 26px;
+        line-height: 1.45;
+        color: color-mix(in srgb, var(--on-primary) 82%, transparent);
+        margin-bottom: 32px;
+        word-break: keep-all;
+        word-break: auto-phrase;
+        overflow-wrap: anywhere;
+        line-break: strict;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        will-change: transform, opacity;
+      }
+
+      :lang(ja) .outro-tagline,
+      :lang(zh) .outro-tagline,
+      :lang(ko) .outro-tagline {
+        line-height: 1.6;
+      }
+
+      .outro-url {
+        padding: 12px 26px;
+        border-radius: 14px;
+        border: 1.5px solid color-mix(in srgb, var(--on-primary) 26%, transparent);
+        background: color-mix(in srgb, var(--on-primary) 8%, transparent);
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--on-primary);
+        will-change: transform, opacity;
+      }
+
+      .outro-url:empty {
+        display: none;
+      }
+
+      .progress-track {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 6px;
+        background: color-mix(in srgb, var(--primary) 12%, transparent);
+        z-index: 40;
+      }
+
+      .progress-fill {
+        width: 100%;
+        height: 100%;
+        background: var(--brand);
+        transform-origin: left center;
+        transform: scaleX(0);
+        will-change: transform;
+      }
+    </style>
+  </head>
+  <body
+    class="aspect-{{ASPECT}}"
+    data-duration-ms="{{DURATION_MS}}"
+    data-has-screenshots="{{HAS_SCREENSHOTS}}"
+    data-screenshot-count="{{SCREENSHOT_COUNT}}"
+  >
+    <div class="ambient-layer">
+      <div class="dot-grid"></div>
+      <div class="orb orb--one" id="orb-one"></div>
+      <div class="orb orb--two" id="orb-two"></div>
+    </div>
+
+    <div class="top-bar"></div>
+
+    <header class="chrome-header" id="chrome-header">
+      {{LOGO_HTML}}
+      {{PRODUCT_NAME_HTML}}
+      <span class="badge">{{BADGE}}</span>
+    </header>
+
+    <section class="scene scene-hero" id="scene-hero">
+      <div class="hero-inner">
+        <h1 class="hero-tagline" id="hero-tagline">{{TAGLINE}}</h1>
+        <div class="hero-accent-bar" id="hero-accent-bar"></div>
+        <p class="hero-one-liner" id="hero-one-liner">{{ONE_LINER}}</p>
+      </div>
+    </section>
+
+    <section class="scene scene-showcase" id="scene-showcase">
+      <div class="browser-window" id="browser-window">
+        <div class="browser-chrome">
+          <span class="win-dot win-dot--brand"></span>
+          <span class="win-dot"></span>
+          <span class="win-dot"></span>
+          <span class="browser-url">{{FOOTER_URL}}</span>
+        </div>
+        <div class="browser-viewport">
+          {{SCREENSHOT_SLIDES_HTML}}
+        </div>
+      </div>
+    </section>
+
+    <section class="scene scene-features" id="scene-features">
+      <div class="features-stack">
+        {{PROMO_FEATURES_HTML}}
+      </div>
+    </section>
+
+    <section class="scene scene-outro" id="scene-outro">
+      <div class="outro-inner">
+        <div class="outro-pill" id="outro-pill">{{BADGE}}</div>
+        <div class="outro-name" id="outro-name">{{PRODUCT_NAME}}</div>
+        <p class="outro-tagline" id="outro-tagline">{{TAGLINE}}</p>
+        <div class="outro-url" id="outro-url">{{FOOTER_URL}}</div>
+      </div>
+    </section>
+
+    <div class="progress-track">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+
+    <script>
+      (() => {
+        const body = document.body;
+        const durationMs = Number(body.dataset.durationMs || "8000");
+        const hasScreenshots = body.dataset.hasScreenshots === "true";
+        const screenshotCount = Number(body.dataset.screenshotCount || "0");
+
+        const orbOne = document.getElementById("orb-one");
+        const orbTwo = document.getElementById("orb-two");
+        const chromeHeader = document.getElementById("chrome-header");
+        const sceneHero = document.getElementById("scene-hero");
+        const heroTagline = document.getElementById("hero-tagline");
+        const heroAccentBar = document.getElementById("hero-accent-bar");
+        const heroOneLiner = document.getElementById("hero-one-liner");
+        const sceneShowcase = document.getElementById("scene-showcase");
+        const browserWindow = document.getElementById("browser-window");
+        const showcaseSlides = Array.from(document.querySelectorAll(".showcase-slide"));
+        const sceneFeatures = document.getElementById("scene-features");
+        const featureCards = Array.from(document.querySelectorAll(".feature-card"));
+        const sceneOutro = document.getElementById("scene-outro");
+        const outroPill = document.getElementById("outro-pill");
+        const outroName = document.getElementById("outro-name");
+        const outroTagline = document.getElementById("outro-tagline");
+        const outroUrl = document.getElementById("outro-url");
+        const progressFill = document.getElementById("progress-fill");
+
+        function clamp01(v) {
+          return Math.max(0, Math.min(1, v));
+        }
+
+        function prog(t, start, end) {
+          if (end <= start) return t >= end ? 1 : 0;
+          return clamp01((t - start) / (end - start));
+        }
+
+        function easeOutCubic(x) {
+          return 1 - Math.pow(1 - x, 3);
+        }
+
+        function easeInOutCubic(x) {
+          return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+        }
+
+        function easeOutBack(x) {
+          const c1 = 1.4;
+          const c3 = c1 + 1;
+          return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+        }
+
+        const heroEnd = 2700;
+        const showcaseStart = 2500;
+        const showcaseEnd = hasScreenshots ? 5500 : 2500;
+        const featuresStart = hasScreenshots ? 5300 : 2500;
+        const featuresEnd = hasScreenshots ? 8300 : 5800;
+        const outroStart = hasScreenshots ? 8100 : 5600;
+
+        window.__setPromoTime = function setPromoTime(rawMs) {
+          const t = Math.max(0, Math.min(durationMs, Number(rawMs) || 0));
+          const ratio = durationMs > 0 ? t / durationMs : 0;
+
+          // Subtle ambient orb drift
+          const driftX = Math.sin(ratio * Math.PI * 2) * 24;
+          const driftY = Math.cos(ratio * Math.PI * 2) * 18;
+          orbOne.style.transform = `translate3d(${driftX.toFixed(1)}px, ${driftY.toFixed(1)}px, 0)`;
+          orbTwo.style.transform = `translate3d(${(-driftX * 0.8).toFixed(1)}px, ${(-driftY * 0.8).toFixed(1)}px, 0)`;
+
+          // Persistent header (visible until Outro wipes over)
+          const headerIn = easeOutCubic(prog(t, 0, 460));
+          const headerOut = easeInOutCubic(prog(t, outroStart, outroStart + 320));
+          chromeHeader.style.opacity = String((headerIn * (1 - headerOut)).toFixed(3));
+          chromeHeader.style.transform = `translate3d(0, ${((1 - headerIn) * -14).toFixed(1)}px, 0)`;
+
+          // Scene 1: Kinetic Hero
+          const heroOut = easeInOutCubic(prog(t, heroEnd - 380, heroEnd));
+          const heroVis = t <= heroEnd + 40 ? 1 - heroOut : 0;
+          sceneHero.style.opacity = String(heroVis.toFixed(3));
+          sceneHero.style.transform = `translate3d(0, ${(-heroOut * 20).toFixed(1)}px, 0)`;
+
+          const tagIn = easeOutCubic(prog(t, 120, 700));
+          heroTagline.style.opacity = String(tagIn.toFixed(3));
+          heroTagline.style.transform = `translate3d(0, ${((1 - tagIn) * 34).toFixed(1)}px, 0) scale(${(0.97 + tagIn * 0.03).toFixed(4)})`;
+
+          const barIn = easeOutCubic(prog(t, 360, 820));
+          heroAccentBar.style.transform = `scaleX(${barIn.toFixed(4)})`;
+
+          const oneIn = easeOutCubic(prog(t, 420, 960));
+          heroOneLiner.style.opacity = String(oneIn.toFixed(3));
+          heroOneLiner.style.transform = `translate3d(0, ${((1 - oneIn) * 22).toFixed(1)}px, 0)`;
+
+          // Scene 2: Optional real screenshot showcase
+          if (hasScreenshots && screenshotCount > 0) {
+            const scIn = easeOutCubic(prog(t, showcaseStart, showcaseStart + 460));
+            const scOut = easeInOutCubic(prog(t, showcaseEnd - 380, showcaseEnd));
+            const scVis = t >= showcaseStart - 20 && t <= showcaseEnd + 40 ? scIn * (1 - scOut) : 0;
+            sceneShowcase.style.opacity = String(scVis.toFixed(3));
+            browserWindow.style.transform = `translate3d(0, ${((1 - scIn) * 28 - scOut * 16).toFixed(1)}px, 0) scale(${(0.95 + scIn * 0.05).toFixed(4)})`;
+
+            const activeDur = showcaseEnd - showcaseStart;
+            const slideDur = activeDur / screenshotCount;
+            showcaseSlides.forEach((slide, idx) => {
+              const sStart = showcaseStart + idx * slideDur;
+              const sEnd = sStart + slideDur;
+              const fadeIn = idx === 0 ? 1 : easeInOutCubic(prog(t, sStart - 160, sStart + 220));
+              const fadeOut = idx === screenshotCount - 1 ? 0 : easeInOutCubic(prog(t, sEnd - 160, sEnd + 220));
+              const sVis = clamp01(fadeIn * (1 - fadeOut));
+              const localP = prog(t, sStart, sEnd);
+              const zoom = 1 + localP * 0.055;
+              slide.style.opacity = String(sVis.toFixed(3));
+              slide.style.transform = `scale(${zoom.toFixed(4)})`;
+            });
+          } else {
+            sceneShowcase.style.opacity = "0";
+          }
+
+          // Scene 3: Staggered Features
+          const featIn = easeOutCubic(prog(t, featuresStart, featuresStart + 360));
+          const featOut = easeInOutCubic(prog(t, featuresEnd - 380, featuresEnd));
+          const featVis = t >= featuresStart - 20 && t <= featuresEnd + 40 ? featIn * (1 - featOut) : 0;
+          sceneFeatures.style.opacity = String(featVis.toFixed(3));
+          sceneFeatures.style.transform = `translate3d(0, ${(-featOut * 18).toFixed(1)}px, 0)`;
+
+          featureCards.forEach((card, idx) => {
+            const cStart = featuresStart + 100 + idx * 280;
+            const cIn = easeOutCubic(prog(t, cStart, cStart + 480));
+            card.style.opacity = String(cIn.toFixed(3));
+            card.style.transform = `translate3d(${((1 - cIn) * -32).toFixed(1)}px, ${((1 - cIn) * 12).toFixed(1)}px, 0)`;
+          });
+
+          // Final Scene: High-Contrast Outro wipe
+          const outroWipe = easeInOutCubic(prog(t, outroStart, outroStart + 460));
+          const topClip = ((1 - outroWipe) * 100).toFixed(2);
+          sceneOutro.style.clipPath = `inset(${topClip}% 0 0 0)`;
+
+          const pillIn = easeOutBack(prog(t, outroStart + 260, outroStart + 680));
+          const pillOp = easeOutCubic(prog(t, outroStart + 240, outroStart + 560));
+          outroPill.style.opacity = String(pillOp.toFixed(3));
+          outroPill.style.transform = `scale(${(0.86 + pillIn * 0.14).toFixed(4)})`;
+
+          const nameIn = easeOutCubic(prog(t, outroStart + 340, outroStart + 760));
+          outroName.style.opacity = String(nameIn.toFixed(3));
+          outroName.style.transform = `translate3d(0, ${((1 - nameIn) * 24).toFixed(1)}px, 0)`;
+
+          const oTagIn = easeOutCubic(prog(t, outroStart + 480, outroStart + 900));
+          outroTagline.style.opacity = String(oTagIn.toFixed(3));
+          outroTagline.style.transform = `translate3d(0, ${((1 - oTagIn) * 18).toFixed(1)}px, 0)`;
+
+          const urlIn = easeOutCubic(prog(t, outroStart + 620, outroStart + 1040));
+          outroUrl.style.opacity = String(urlIn.toFixed(3));
+          outroUrl.style.transform = `translate3d(0, ${((1 - urlIn) * 14).toFixed(1)}px, 0)`;
+
+          // Progress bar
+          progressFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        };
+
+        window.__setPromoTime(0);
+      })();
+    </script>
+  </body>
+</html>

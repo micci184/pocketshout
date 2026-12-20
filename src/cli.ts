@@ -10,6 +10,11 @@ import {
 } from "./installer/install-skills.js";
 import { validateSkillsDirectory } from "./skills/validator.js";
 import { recordProductDemo, type DemoOutputFormat } from "./video/demo.js";
+import {
+  generatePromoVideo,
+  PROMO_ASPECTS,
+  type PromoAspect,
+} from "./video/promo.js";
 import { generateVisualCard, VISUAL_TEMPLATES, type VisualTemplateName } from "./visual/ogp.js";
 import {
   buildScreenshotTargets,
@@ -74,6 +79,24 @@ Usage:
       --format <fmt>       both | mp4 | gif (default: both)
       --steps <file>       Optional YAML/JSON declarative interaction steps file
       --no-scroll          Disable default vertical scroll animation
+
+  pocketshout promo [options]
+      Generate an animated promo GIF / MP4 from product.yaml (and optional real screenshots).
+      --config <file>      Path to product.yaml (required)
+      --out <dir>          Output directory (default: marketing/assets/promo)
+      --name <basename>    Output base filename (default: promo)
+      --aspect <name>      landscape | square (default: landscape)
+      --format <fmt>       both | mp4 | gif (default: both)
+      --fps <num>          Frames per second, 8-20 (default: 12)
+      --headline <text>    Optional headline override
+      --one-liner <text>   Optional one-liner override
+      --badge <text>       Optional badge override
+      --footer <text>      Optional footer override
+      --lang <tag>         Optional BCP-47 language tag override (e.g. en, ja)
+      --feature <text>     Optional feature highlight override (repeatable, max 3)
+      --screenshot <file>  Optional real screenshot PNG/JPEG/WebP (repeatable, max 3)
+      --logo <file>        Optional local logo PNG/SVG to embed
+      --hide-product-name  Hide adjacent text product name next to logo
 `);
 }
 
@@ -346,6 +369,86 @@ async function runDemo(args: string[]): Promise<number> {
   return 0;
 }
 
+async function runPromo(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      config: { type: "string" },
+      out: { type: "string", default: "marketing/assets/promo" },
+      name: { type: "string", default: "promo" },
+      aspect: { type: "string", default: "landscape" },
+      format: { type: "string", default: "both" },
+      fps: { type: "string", default: "12" },
+      headline: { type: "string" },
+      "one-liner": { type: "string" },
+      badge: { type: "string" },
+      footer: { type: "string" },
+      lang: { type: "string" },
+      feature: { type: "string", multiple: true },
+      screenshot: { type: "string", multiple: true },
+      logo: { type: "string" },
+      "hide-product-name": { type: "boolean", default: false },
+    },
+  });
+
+  if (!values.config) {
+    throw new Error("--config <product.yaml> is required for 'promo'.");
+  }
+
+  const aspect = (values.aspect ?? "landscape") as PromoAspect;
+  if (!(aspect in PROMO_ASPECTS)) {
+    throw new Error(
+      `Invalid --aspect '${aspect}'. Supported: ${Object.keys(PROMO_ASPECTS).join(", ")}`,
+    );
+  }
+
+  const format = (values.format ?? "both") as DemoOutputFormat;
+  if (!["both", "mp4", "gif"].includes(format)) {
+    throw new Error(`Invalid --format '${format}'. Use both, mp4, or gif.`);
+  }
+
+  const fps = Number(values.fps ?? "12");
+  if (!Number.isFinite(fps) || fps < 8 || fps > 20) {
+    throw new Error("--fps must be a number between 8 and 20.");
+  }
+
+  const res = await loadProductConfig(values.config);
+  if (!res.ok || !res.config) {
+    console.error(`Invalid config ${values.config}:\n  - ${res.errors.join("\n  - ")}`);
+    return 1;
+  }
+
+  const result = await generatePromoVideo({
+    config: res.config,
+    configDir: path.dirname(path.resolve(values.config)),
+    outDir: values.out ?? "marketing/assets/promo",
+    baseName: values.name ?? "promo",
+    aspect,
+    format,
+    fps,
+    headline: values.headline,
+    oneLiner: values["one-liner"],
+    badge: values.badge,
+    footer: values.footer,
+    lang: values.lang,
+    features: values.feature,
+    screenshotPaths: values.screenshot,
+    logoPath: values.logo,
+    hideProductName: values["hide-product-name"],
+  });
+
+  console.log(
+    `Rendered ${result.frameCount} promo frames (${result.width}x${result.height}, ${(result.durationMs / 1000).toFixed(1)}s).`,
+  );
+  if (result.framesDir) console.log(`Saved raw frames: ${result.framesDir}`);
+  if (result.mp4Path) console.log(`Generated MP4: ${result.mp4Path}`);
+  if (result.gifPath) console.log(`Generated GIF: ${result.gifPath}`);
+  for (const warn of result.warnings) {
+    console.warn(`WARN: ${warn}`);
+  }
+  return 0;
+}
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
 
@@ -374,6 +477,9 @@ async function main(): Promise<void> {
         break;
       case "demo":
         exitCode = await runDemo(rest);
+        break;
+      case "promo":
+        exitCode = await runPromo(rest);
         break;
       default:
         console.error(`Unknown command: ${command}\n`);
