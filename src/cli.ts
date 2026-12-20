@@ -85,7 +85,7 @@ Usage:
       --config <file>      Path to product.yaml (required)
       --out <dir>          Output directory (default: marketing/assets/promo)
       --name <basename>    Output base filename (default: promo)
-      --aspect <name>      landscape | square (default: landscape)
+      --aspect <name>      landscape | square | portrait (default: landscape)
       --format <fmt>       both | mp4 | gif (default: both)
       --fps <num>          Frames per second, 8-20 (default: 12)
       --headline <text>    Optional headline override

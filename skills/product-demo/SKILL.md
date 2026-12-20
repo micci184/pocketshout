@@ -99,7 +99,7 @@ npx pocketshout promo \
   --format both
 ```
 
-- Optional overrides: `--aspect landscape|square`, `--fps 8..20`, `--lang ja`, `--headline`, `--one-liner`, `--badge`, `--footer`, repeatable `--feature` (max 3), repeatable `--screenshot` (max 3 real UI screenshots), `--logo`, `--hide-product-name`.
+- Optional overrides: `--aspect landscape|square|portrait` (`portrait` renders 9:16 mobile vertical `720x1280` with a smartphone device frame for screenshots), `--fps 8..20`, `--lang ja`, `--headline`, `--one-liner`, `--badge`, `--footer`, repeatable `--feature` (max 3), repeatable `--screenshot` (max 3 real UI screenshots), `--logo`, `--hide-product-name`.
 
 ### 3. Optional: Motion Title / Feature Demo via Opt-In Remotion Template
 Only when the user explicitly opts in and confirms Remotion License v5.0 eligibility:

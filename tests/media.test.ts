@@ -489,6 +489,18 @@ steps:
     expect(withShot.html).toContain('data-has-screenshots="true"');
     expect(withShot.html).toContain("data:image/png;base64,");
 
+    const portrait = await buildPromoMotionHtml({
+      config: cfg.config!,
+      configDir: path.dirname(cfgPath),
+      aspect: "portrait",
+      screenshotPaths: [dummyPng],
+    });
+    expect(portrait.width).toBe(720);
+    expect(portrait.height).toBe(1280);
+    expect(portrait.gifWidth).toBe(480);
+    expect(portrait.html).toContain('class="aspect-portrait"');
+    expect(portrait.html).toContain("phone-notch");
+
     await expect(
       buildPromoMotionHtml({
         config: cfg.config!,

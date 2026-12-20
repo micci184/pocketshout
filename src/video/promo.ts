@@ -30,6 +30,11 @@ export const PROMO_ASPECTS = {
     height: 960,
     gifWidth: 720,
   },
+  portrait: {
+    width: 720,
+    height: 1280,
+    gifWidth: 480,
+  },
 } as const;
 
 export type PromoAspect = keyof typeof PROMO_ASPECTS;
@@ -113,7 +118,9 @@ export async function buildPromoMotionHtml(
 }> {
   const aspect: PromoAspect = options.aspect ?? "landscape";
   if (!(aspect in PROMO_ASPECTS)) {
-    throw new Error(`Unsupported --aspect '${aspect}'. Use 'landscape' or 'square'.`);
+    throw new Error(
+      `Unsupported --aspect '${aspect}'. Use 'landscape', 'square', or 'portrait'.`,
+    );
   }
   const spec = PROMO_ASPECTS[aspect];
   const templateDir = path.resolve(options.templateDir ?? DEFAULT_TEMPLATE_DIR);
