@@ -106,6 +106,9 @@ async function runValidate(args: string[]): Promise<number> {
     const result = await loadProductConfig(filePath);
     if (result.ok) {
       console.log(`OK: ${filePath} (${result.config?.product.name})`);
+      for (const warn of result.warnings) {
+        console.warn(`WARN: ${warn}`);
+      }
     } else {
       allOk = false;
       console.error(`FAIL: ${filePath}`);
@@ -276,6 +279,9 @@ async function runOgp(args: string[]): Promise<number> {
   });
 
   console.log(`Generated ${rendered.width}x${rendered.height} PNG: ${rendered.outFile}`);
+  for (const warn of rendered.warnings) {
+    console.warn(`WARN: ${warn}`);
+  }
   return 0;
 }
 
@@ -287,7 +293,7 @@ async function runDemo(args: string[]): Promise<number> {
       url: { type: "string" },
       out: { type: "string", default: "marketing/assets/demo" },
       name: { type: "string", default: "demo" },
-      duration: { type: "string", default: "5" },
+      duration: { type: "string" },
       format: { type: "string", default: "both" },
       steps: { type: "string" },
       "no-scroll": { type: "boolean", default: false },
@@ -309,9 +315,14 @@ async function runDemo(args: string[]): Promise<number> {
     throw new Error(`Invalid --format '${format}'. Use both, mp4, or gif.`);
   }
 
-  const durationSec = Number(values.duration ?? "5");
-  if (!Number.isFinite(durationSec) || durationSec < 2 || durationSec > 60) {
-    throw new Error("--duration must be a number between 2 and 60 seconds.");
+  let durationSec: number | undefined;
+  if (values.duration !== undefined) {
+    durationSec = Number(values.duration);
+    if (!Number.isFinite(durationSec) || durationSec < 2 || durationSec > 60) {
+      throw new Error("--duration must be a number between 2 and 60 seconds.");
+    }
+  } else if (!values.steps) {
+    durationSec = 5;
   }
 
   const result = await recordProductDemo({
@@ -321,7 +332,7 @@ async function runDemo(args: string[]): Promise<number> {
     baseName: values.name ?? "demo",
     durationSec,
     format,
-    scrollDemo: !values["no-scroll"],
+    scrollDemo: values["no-scroll"] ? false : undefined,
     stepsPath: values.steps,
   });
 

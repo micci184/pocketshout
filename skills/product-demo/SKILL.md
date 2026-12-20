@@ -78,7 +78,8 @@ npx pocketshout demo \
   --format both
 ```
 
-- Supported declarative actions (strictly Zod-validated, bounded step count and timeouts, no arbitrary JS execution): `wait` (`ms`, optional `capture`), `scroll` (`x`/`y` or `selector`), `click` (`selector`), `fill` (`selector`, `value`), `hover` (`selector`), `press` (`key`, optional `selector`), `capture` (`count`, `interval_ms`).
+- Supported declarative actions (strictly Zod-validated, bounded step count and timeouts, same-origin navigation guard, popups auto-closed, no arbitrary JS execution): `wait` (`ms`, optional `capture`), `scroll` (`x`/`y` or `selector`), `click` (`selector`), `fill` (`selector`, `value`), `hover` (`selector`), `press` (`key`, optional `selector`), `capture` (`count`, `interval_ms`).
+- Mode interaction: `--duration` and `--no-scroll` apply only to the default scroll mode. When combined with `--steps`, they are ignored with a warning (control recording length via `wait`/`capture` steps and scrolling via explicit `scroll` steps).
 - Security rule: Never put real credentials, tokens, or PII in `--steps` files (secret patterns and forbidden keys are rejected automatically; use dummy sample data only).
 - Outputs:
   - `marketing/assets/demo/product-demo.mp4` (H.264 `yuv420p`, ready for X / LinkedIn / Bluesky / Product Hunt)

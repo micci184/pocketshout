@@ -1,7 +1,7 @@
 import { mkdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ProductConfig } from "../config/schema.js";
+import { collectCopyLengthWarnings, type ProductConfig } from "../config/schema.js";
 import { launchBrowser } from "./browser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -193,7 +193,7 @@ export async function buildVisualCardHtml(
 
   const featuresHtml = positioning.key_features
     .slice(0, 3)
-    .map((feat) => `<li class="feature-item">${escapeHtml(feat)}</li>`)
+    .map((feat) => `<li class="feature-item"><span class="feature-text">${escapeHtml(feat)}</span></li>`)
     .join("\n");
 
   const hasScreenshot = Boolean(options.screenshotPath?.trim());
@@ -275,8 +275,12 @@ export async function generateVisualCard(options: RenderVisualCardOptions): Prom
   outFile: string;
   width: number;
   height: number;
+  warnings: string[];
 }> {
   const { html, width, height } = await buildVisualCardHtml(options);
+  const effectiveHeadline = options.headline?.trim() || options.config.product.tagline;
+  const effectiveOneLiner = options.oneLiner?.trim() || options.config.product.one_liner;
+  const warnings = collectCopyLengthWarnings(effectiveHeadline, effectiveOneLiner);
 
   const resolvedOutFile = path.resolve(options.outFile);
   await mkdir(path.dirname(resolvedOutFile), { recursive: true });
@@ -306,5 +310,6 @@ export async function generateVisualCard(options: RenderVisualCardOptions): Prom
     outFile: resolvedOutFile,
     width,
     height,
+    warnings,
   };
 }

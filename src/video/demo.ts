@@ -302,7 +302,9 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
     );
   }
 
-  const targetUrl = assertSafeHttpUrl(targetUrlStr).toString();
+  const parsedTargetUrl = assertSafeHttpUrl(targetUrlStr);
+  const targetUrl = parsedTargetUrl.toString();
+  const targetOrigin = parsedTargetUrl.origin;
   const width = Math.max(640, Math.min(1920, Math.round(options.width ?? 1280)));
   const height = Math.max(360, Math.min(1080, Math.round(options.height ?? 720)));
   const durationSec = Math.max(2, Math.min(60, options.durationSec ?? 5));
@@ -324,6 +326,19 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
     const resolved = resolveStepsConfig(options.steps);
     stepsConfig = resolved.config;
     warnings.push(...resolved.warnings);
+  }
+
+  if (stepsConfig) {
+    if (options.durationSec !== undefined) {
+      warnings.push(
+        "--duration (durationSec) is ignored when --steps is provided; recording length is controlled by the step scenario (use 'wait' or 'capture' steps).",
+      );
+    }
+    if (options.scrollDemo === false) {
+      warnings.push(
+        "--no-scroll (scrollDemo: false) is ignored when --steps is provided; scrolling only occurs when a 'scroll' step is included.",
+      );
+    }
   }
 
   const resolvedOutDir = path.resolve(options.outDir);
@@ -357,10 +372,74 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
         deviceScaleFactor: 1,
       });
       try {
+        let blockedOffOriginUrl: string | null = null;
+        let closedPopupCount = 0;
+        const pendingPopupCloses: Array<Promise<void>> = [];
+
+        await context.route("**/*", async (route) => {
+          const request = route.request();
+          if (request.isNavigationRequest()) {
+            let reqOrigin: string | null = null;
+            try {
+              reqOrigin = new URL(request.url()).origin;
+            } catch {
+              reqOrigin = null;
+            }
+            if (reqOrigin !== targetOrigin) {
+              blockedOffOriginUrl = request.url();
+              await route.abort("blockedbyclient");
+              return;
+            }
+          }
+          await route.continue();
+        });
+
         const page = await context.newPage();
+
+        context.on("page", (popup) => {
+          closedPopupCount += 1;
+          const popupUrl = popup.url();
+          if (popupUrl && popupUrl !== "about:blank") {
+            try {
+              if (new URL(popupUrl).origin !== targetOrigin) {
+                blockedOffOriginUrl = popupUrl;
+              }
+            } catch {
+              blockedOffOriginUrl = popupUrl;
+            }
+          }
+          pendingPopupCloses.push(popup.close().catch(() => {}));
+        });
+
+        const assertSameOrigin = async (): Promise<void> => {
+          if (pendingPopupCloses.length > 0) {
+            const closes = pendingPopupCloses.splice(0, pendingPopupCloses.length);
+            await Promise.all(closes);
+          }
+          if (blockedOffOriginUrl !== null) {
+            throw new Error(
+              `Blocked off-origin navigation to '${blockedOffOriginUrl}' (allowed origin: '${targetOrigin}').`,
+            );
+          }
+          const currentUrl = page.url();
+          let currentOrigin: string | null = null;
+          try {
+            currentOrigin = new URL(currentUrl).origin;
+          } catch {
+            currentOrigin = null;
+          }
+          if (currentOrigin !== targetOrigin) {
+            throw new Error(
+              `Blocked off-origin navigation: page moved to '${currentUrl}' (allowed origin: '${targetOrigin}').`,
+            );
+          }
+        };
+
         await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 30_000 });
+        await assertSameOrigin();
 
         const captureFrame = async (): Promise<boolean> => {
+          await assertSameOrigin();
           if (capturedFrames >= MAX_TOTAL_DEMO_FRAMES) {
             if (!frameCapWarned) {
               frameCapWarned = true;
@@ -376,6 +455,7 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
             `frame-${String(capturedFrames).padStart(4, "0")}.png`,
           );
           await page.screenshot({ path: frameFile, type: "png" });
+          await assertSameOrigin();
           return true;
         };
 
@@ -406,6 +486,7 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
                     if (!(await captureFrame())) break;
                   }
                 }
+                await assertSameOrigin();
                 break;
               }
               case "scroll": {
@@ -420,24 +501,28 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
                     { x: targetX, y: targetY },
                   );
                 }
+                await assertSameOrigin();
                 await captureFrame();
                 break;
               }
               case "click": {
                 const timeout = step.timeout_ms ?? defaultTimeout;
                 await page.locator(step.selector).first().click({ timeout });
+                await assertSameOrigin();
                 await captureFrame();
                 break;
               }
               case "fill": {
                 const timeout = step.timeout_ms ?? defaultTimeout;
                 await page.locator(step.selector).first().fill(step.value, { timeout });
+                await assertSameOrigin();
                 await captureFrame();
                 break;
               }
               case "hover": {
                 const timeout = step.timeout_ms ?? defaultTimeout;
                 await page.locator(step.selector).first().hover({ timeout });
+                await assertSameOrigin();
                 await captureFrame();
                 break;
               }
@@ -448,6 +533,7 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
                 } else {
                   await page.keyboard.press(step.key);
                 }
+                await assertSameOrigin();
                 await captureFrame();
                 break;
               }
@@ -458,11 +544,13 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
                   }
                   if (!(await captureFrame())) break;
                 }
+                await assertSameOrigin();
                 break;
               }
             }
           }
 
+          await assertSameOrigin();
           if (capturedFrames < 2) {
             await captureFrame();
           }
@@ -483,6 +571,12 @@ export async function recordProductDemo(options: RecordDemoOptions): Promise<Rec
 
             await captureFrame();
           }
+        }
+
+        if (closedPopupCount > 0) {
+          warnings.push(
+            `Closed ${closedPopupCount} unexpected popup window(s) opened during demo recording.`,
+          );
         }
       } finally {
         await context.close();
